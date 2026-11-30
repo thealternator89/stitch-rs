@@ -7,7 +7,7 @@ use serde::Deserialize;
 use tokio::sync::{Mutex, mpsc, watch};
 
 use crate::features::solution_designer::prompts::{
-    build_area_design_prompt, build_ground_rules_prompt, build_new_area_prompt,
+    LineSelection, build_area_design_prompt, build_ground_rules_prompt, build_new_area_prompt,
     build_standalone_refinement_prompt,
 };
 use crate::features::solution_designer::storage::{DesignArea, LoadedProject, ReportedArea};
@@ -43,6 +43,7 @@ pub enum DesignSessionKind {
         target_file: String,
         is_readme: bool,
         instructions: String,
+        selected_lines: Option<LineSelection>,
     },
 }
 
@@ -300,6 +301,7 @@ impl SolutionDesignerService {
                     target_file,
                     is_readme,
                     instructions,
+                    selected_lines,
                 } => build_standalone_refinement_prompt(
                     project,
                     target_title,
@@ -307,6 +309,7 @@ impl SolutionDesignerService {
                     *is_readme,
                     instructions,
                     custom_general,
+                    *selected_lines,
                 ),
             };
 

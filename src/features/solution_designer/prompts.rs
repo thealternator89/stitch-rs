@@ -1,5 +1,61 @@
 use crate::features::solution_designer::storage::{DesignArea, LoadedProject, README_FILE_NAME};
 
+/// 1-based inclusive line range selected in a document for targeted refinement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineSelection {
+    pub start_line: usize,
+    pub end_line: usize,
+}
+
+impl LineSelection {
+    /// Creates a normalized 1-based inclusive line range (`start_line >= 1`, `start_line <= end_line`).
+    pub fn new(start_line: usize, end_line: usize) -> Option<Self> {
+        if start_line == 0 || end_line == 0 {
+            return None;
+        }
+        let (start_line, end_line) = if start_line <= end_line {
+            (start_line, end_line)
+        } else {
+            (end_line, start_line)
+        };
+        Some(Self {
+            start_line,
+            end_line,
+        })
+    }
+
+    /// Formats as `"Line 17"` or `"Lines 23 - 34"`.
+    pub fn label(self) -> String {
+        if self.start_line == self.end_line {
+            format!("Line {}", self.start_line)
+        } else {
+            format!("Lines {} - {}", self.start_line, self.end_line)
+        }
+    }
+
+    /// Clamps this selection against a document's total line count, returning `None`
+    /// if the document has no lines or `start_line` is past the end.
+    pub fn clamp_to_line_count(self, total_lines: usize) -> Option<Self> {
+        if total_lines == 0 || self.start_line > total_lines {
+            return None;
+        }
+        Some(Self {
+            start_line: self.start_line,
+            end_line: self.end_line.min(total_lines),
+        })
+    }
+}
+
+fn target_selection_block(target_file: &str, selected_lines: Option<LineSelection>) -> String {
+    let Some(selection) = selected_lines else {
+        return String::new();
+    };
+    let location = selection.label();
+    format!(
+        "\n<target_selection>\nFile: {target_file}\nLocation: {location} (1-based, inclusive)\nThe user highlighted {location} in `{target_file}`. Use your file tools to inspect those exact 1-based line numbers on disk (do not estimate line numbers from unnumbered text) and focus your refinement on that area unless the instructions below explicitly require broader updates for consistency.\n</target_selection>\n"
+    )
+}
+
 fn custom_instructions_block(custom_general: &str) -> String {
     let trimmed = custom_general.trim();
     if trimmed.is_empty() {
@@ -256,9 +312,11 @@ pub fn build_standalone_refinement_prompt(
     is_readme: bool,
     instructions: &str,
     custom_general: &str,
+    selected_lines: Option<LineSelection>,
 ) -> String {
     let custom_block = custom_instructions_block(custom_general);
     let areas_overview = format_areas_overview(project);
+    let selection_block = target_selection_block(target_file, selected_lines);
 
     let readme_rule = if is_readme {
         "If the refinement adds new design areas, also create initial stub `.md` files for them and include the full updated `areas` array in your `\"complete\"` message. Do not modify existing drafted/finalized area `.md` files.".to_string()
@@ -288,7 +346,7 @@ Name: {project_name}
 <existing_project_areas>
 {areas_overview}
 </existing_project_areas>
-
+{selection_block}
 <refinement_instructions>
 {instructions}
 </refinement_instructions>
@@ -322,6 +380,7 @@ pub fn build_live_refinement_prompt(
     instructions: &str,
     current_content: Option<&str>,
     edited_since_last_turn: bool,
+    selected_lines: Option<LineSelection>,
 ) -> String {
     let edited_notice = if edited_since_last_turn {
         format!(
@@ -342,8 +401,10 @@ pub fn build_live_refinement_prompt(
         String::new()
     };
 
+    let selection_block = target_selection_block(target_file, selected_lines);
+
     format!(
-        r##"{edited_notice}First, reload/read the current version of `{target_file}` from disk using your file tools before asking clarifying questions or applying edits. Preserve any manual edits the user made unless the refinement instructions below ask to change them.{inline_doc}
+        r##"{edited_notice}First, reload/read the current version of `{target_file}` from disk using your file tools before asking clarifying questions or applying edits. Preserve any manual edits the user made unless the refinement instructions below ask to change them.{inline_doc}{selection_block}
 Refine `{target_file}` according to these instructions (ask clarifying questions one at a time only if genuinely ambiguous, otherwise edit `{target_file}` on disk and emit a "complete" JSONL message):
 {instructions}"##
     )
@@ -416,9 +477,11 @@ mod tests {
             false,
             "Add dead-letter queue retry policy",
             "",
+            None,
         );
         assert!(ref_p.contains("01-event-ingestion.md"));
         assert!(ref_p.contains("Add dead-letter queue retry policy"));
+        assert!(!ref_p.contains("<target_selection>"));
     }
 
     #[test]
@@ -428,16 +491,19 @@ mod tests {
             "Clarify batching",
             Some("# Event Ingestion\nOld"),
             false,
+            None,
         );
         assert!(unchanged.contains("reload/read the current version of `01-event-ingestion.md` from disk"));
         assert!(!unchanged.contains("IMPORTANT:"));
         assert!(!unchanged.contains("<current_document"));
+        assert!(!unchanged.contains("<target_selection>"));
 
         let changed_small = build_live_refinement_prompt(
             "01-event-ingestion.md",
             "Clarify batching",
             Some("# Event Ingestion\nUser edited section"),
             true,
+            None,
         );
         assert!(changed_small.contains("IMPORTANT: `01-event-ingestion.md` has been edited on disk"));
         assert!(changed_small.contains("<current_document file=\"01-event-ingestion.md\">"));
@@ -449,9 +515,79 @@ mod tests {
             "Clarify batching",
             Some(&oversized),
             true,
+            None,
         );
         assert!(changed_large.contains("IMPORTANT: `01-event-ingestion.md` has been edited on disk"));
         assert!(changed_large.contains("reload/read the current version of `01-event-ingestion.md` from disk"));
         assert!(!changed_large.contains("<current_document"));
+    }
+
+    #[test]
+    fn line_selection_normalizes_formats_and_clamps() {
+        assert_eq!(LineSelection::new(0, 5), None);
+        assert_eq!(LineSelection::new(5, 0), None);
+
+        let single = LineSelection::new(17, 17).expect("single line");
+        assert_eq!(single.start_line, 17);
+        assert_eq!(single.end_line, 17);
+        assert_eq!(single.label(), "Line 17");
+
+        let range = LineSelection::new(34, 23).expect("reversed range");
+        assert_eq!(range.start_line, 23);
+        assert_eq!(range.end_line, 34);
+        assert_eq!(range.label(), "Lines 23 - 34");
+
+        assert_eq!(range.clamp_to_line_count(0), None);
+        assert_eq!(range.clamp_to_line_count(22), None);
+        assert_eq!(
+            range.clamp_to_line_count(30),
+            LineSelection::new(23, 30)
+        );
+        assert_eq!(
+            range.clamp_to_line_count(50),
+            LineSelection::new(23, 34)
+        );
+    }
+
+    #[test]
+    fn refinement_prompts_include_target_selection_when_provided() {
+        let proj = sample_project();
+        let single = LineSelection::new(17, 17);
+        let range = LineSelection::new(23, 34);
+
+        let standalone = build_standalone_refinement_prompt(
+            &proj,
+            "Event Ingestion",
+            "01-event-ingestion.md",
+            false,
+            "Fix wording",
+            "",
+            single,
+        );
+        assert!(standalone.contains("<target_selection>"));
+        assert!(standalone.contains("File: 01-event-ingestion.md"));
+        assert!(standalone.contains("Location: Line 17 (1-based, inclusive)"));
+        assert!(standalone.contains("inspect those exact 1-based line numbers on disk"));
+
+        let live_unchanged = build_live_refinement_prompt(
+            "01-event-ingestion.md",
+            "Rewrite this section",
+            None,
+            false,
+            range,
+        );
+        assert!(live_unchanged.contains("<target_selection>"));
+        assert!(live_unchanged.contains("Location: Lines 23 - 34 (1-based, inclusive)"));
+
+        let live_changed = build_live_refinement_prompt(
+            "01-event-ingestion.md",
+            "Rewrite this section",
+            Some("# Event Ingestion\nLine 2"),
+            true,
+            range,
+        );
+        assert!(live_changed.contains("<current_document file=\"01-event-ingestion.md\">"));
+        assert!(live_changed.contains("<target_selection>"));
+        assert!(live_changed.contains("do not estimate line numbers from unnumbered text"));
     }
 }

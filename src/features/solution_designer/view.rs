@@ -6,7 +6,9 @@ use chrono::{DateTime, Local};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
-    Editor, EditorState, Input, InputEvent, InputState, Textarea, TextareaState,
+    Copy as EditorCopy, Cut as EditorCut, Editor, EditorState, Input, InputEvent, InputState,
+    Paste as EditorPaste, Rope, RopeExt as _, SelectAll as EditorSelectAll, Textarea,
+    TextareaState,
 };
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -24,7 +26,7 @@ use tokio::sync::mpsc;
 
 use crate::app_state::{ActiveView, AppState};
 use crate::features::settings::SettingsTab;
-use crate::features::solution_designer::prompts::build_live_refinement_prompt;
+use crate::features::solution_designer::prompts::{LineSelection, build_live_refinement_prompt};
 use crate::features::solution_designer::service::{
     DesignSessionKind, DesignStartRequest, DesignStreamEvent, SolutionDesignerService,
 };
@@ -47,6 +49,35 @@ use crate::ui::components::{
 
 const TOOL_NAME: &str = "Solution Designer";
 const AUTOSAVE_DEBOUNCE_MS: u64 = 650;
+
+gpui_kit::actions!(solution_designer, [AttachSelectionToRefine]);
+
+/// Converts a UTF-8 byte range in `rope` into a 1-based inclusive [`LineSelection`].
+///
+/// Returns `None` for collapsed/empty selections, and excludes a trailing line when the
+/// selection ends right at column 0 of a subsequent line (e.g. `Shift+Down` or dragging
+/// across a line's trailing newline).
+fn line_selection_from_rope(rope: &Rope, range: std::ops::Range<usize>) -> Option<LineSelection> {
+    let (start, end) = if range.start <= range.end {
+        (range.start, range.end)
+    } else {
+        (range.end, range.start)
+    };
+    let len = rope.len();
+    let start = start.min(len);
+    let end = end.min(len);
+    if start >= end {
+        return None;
+    }
+    let start_point = rope.offset_to_point(start);
+    let end_point = rope.offset_to_point(end);
+    let end_row = if end_point.column == 0 && end_point.row > start_point.row {
+        end_point.row - 1
+    } else {
+        end_point.row
+    };
+    LineSelection::new(start_point.row + 1, end_row + 1)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum DocViewMode {
@@ -120,6 +151,7 @@ enum FeedItem {
         uid: usize,
         sender: ChatSender,
         text: String,
+        attachment_label: Option<String>,
     },
 }
 
@@ -179,6 +211,8 @@ pub struct SolutionDesignerView {
     autosave_state: AutosaveState,
     autosave_generation: u64,
     last_agent_doc_snapshot: Option<String>,
+    editor_selection_lines: Option<LineSelection>,
+    attached_refine_lines: Option<LineSelection>,
     is_refining: bool,
     refinement_input: Entity<TextareaState>,
     copied: bool,
@@ -333,6 +367,16 @@ impl SolutionDesignerView {
             InputEvent::Blur => this.handle_doc_editor_blur(cx),
             _ => {}
         });
+        let doc_editor_obs = cx.observe(&doc_editor, |this, editor, cx| {
+            let next = {
+                let ed = editor.read(cx);
+                line_selection_from_rope(ed.text(), ed.selected_range())
+            };
+            if next != this.editor_selection_lines {
+                this.editor_selection_lines = next;
+                cx.notify();
+            }
+        });
 
         let mut view = Self {
             app_state,
@@ -364,6 +408,8 @@ impl SolutionDesignerView {
             autosave_state: AutosaveState::Idle,
             autosave_generation: 0,
             last_agent_doc_snapshot: None,
+            editor_selection_lines: None,
+            attached_refine_lines: None,
             is_refining: false,
             refinement_input,
             copied: false,
@@ -393,6 +439,7 @@ impl SolutionDesignerView {
                 reply_sub,
                 refine_sub,
                 doc_editor_sub,
+                doc_editor_obs,
             ],
         };
 
@@ -532,6 +579,8 @@ impl SolutionDesignerView {
                 self.autosave_state = AutosaveState::Idle;
                 self.autosave_generation = self.autosave_generation.wrapping_add(1);
                 self.last_agent_doc_snapshot = None;
+                self.editor_selection_lines = None;
+                self.attached_refine_lines = None;
                 self.doc_editor
                     .update(cx, |editor, cx| editor.set_value("", window, cx));
                 self.refresh_projects(window, cx);
@@ -555,6 +604,8 @@ impl SolutionDesignerView {
         self.active_session = None;
         self.just_completed_ground_rules = false;
         self.is_refining = false;
+        self.editor_selection_lines = None;
+        self.attached_refine_lines = None;
         self.validation_error = None;
         self.status_notice = None;
         self.autosave_state = AutosaveState::Idle;
@@ -609,6 +660,8 @@ impl SolutionDesignerView {
     fn load_selected_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.autosave_generation = self.autosave_generation.wrapping_add(1);
         self.autosave_state = AutosaveState::Idle;
+        self.editor_selection_lines = None;
+        self.attached_refine_lines = None;
 
         let Some(project) = self.active_project.as_ref() else {
             self.doc_markdown.clear();
@@ -825,6 +878,8 @@ impl SolutionDesignerView {
             this.autosave_state = AutosaveState::Idle;
             this.autosave_generation = this.autosave_generation.wrapping_add(1);
             this.last_agent_doc_snapshot = None;
+            this.editor_selection_lines = None;
+            this.attached_refine_lines = None;
             this.doc_editor
                 .update(cx, |editor, cx| editor.set_value("", window, cx));
             this.is_refining = false;
@@ -856,6 +911,8 @@ impl SolutionDesignerView {
             this.status_notice = None;
             this.copied = false;
             this.last_agent_doc_snapshot = None;
+            this.editor_selection_lines = None;
+            this.attached_refine_lines = None;
             this.area_extra_context_input
                 .update(cx, |input, cx| input.set_value("", window, cx));
             this.refinement_input
@@ -979,6 +1036,7 @@ impl SolutionDesignerView {
         self.validation_error = None;
         self.status_notice = None;
         self.is_refining = false;
+        self.attached_refine_lines = None;
         self.pending_turn_rollback = None;
         self.feed.clear();
         self.current_suggestions.clear();
@@ -1054,6 +1112,48 @@ impl SolutionDesignerView {
         self.dispatch_answer_turn(trimmed, window, cx);
     }
 
+    fn can_refine_selected_target(&self) -> bool {
+        let Some(project) = self.active_project.as_ref() else {
+            return false;
+        };
+        match &self.selected_target {
+            SelectedTarget::Readme => {
+                project.metadata.ground_rules_completed || !self.doc_markdown.trim().is_empty()
+            }
+            SelectedTarget::Area(area_id) => project
+                .metadata
+                .areas
+                .iter()
+                .find(|a| a.id == *area_id)
+                .is_some_and(|a| a.status != AreaStatus::Planned),
+            SelectedTarget::NewAreaForm => false,
+        }
+    }
+
+    fn attach_editor_selection_to_refine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.stage != WorkspaceStage::Viewing
+            || self.doc_view_mode != DocViewMode::Code
+            || !self.can_refine_selected_target()
+        {
+            return;
+        }
+        let sel = {
+            let ed = self.doc_editor.read(cx);
+            line_selection_from_rope(ed.text(), ed.selected_range())
+        }
+        .or(self.editor_selection_lines);
+
+        let Some(sel) = sel else {
+            return;
+        };
+
+        self.attached_refine_lines = Some(sel);
+        self.is_refining = true;
+        self.refinement_input
+            .update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+    }
+
     fn submit_refinement(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.stage != WorkspaceStage::Viewing || self.is_generating {
             return;
@@ -1069,6 +1169,17 @@ impl SolutionDesignerView {
             return;
         };
 
+        // Consume the line attachment on this first refinement prompt only.
+        let raw_attached = self.attached_refine_lines.take();
+        let clamp_for_doc = |doc: &str| {
+            let total_lines = if doc.is_empty() {
+                0
+            } else {
+                doc.split('\n').count()
+            };
+            raw_attached.and_then(|sel| sel.clamp_to_line_count(total_lines))
+        };
+
         let can_reuse_live = match (&self.selected_target, &self.active_session) {
             (SelectedTarget::Readme, Some(ActiveSessionContext::GroundRules | ActiveSessionContext::ReadmeRefine)) => true,
             (SelectedTarget::Area(id), Some(ActiveSessionContext::AreaDesign(sid) | ActiveSessionContext::AreaRefine(sid))) if id == sid => true,
@@ -1082,6 +1193,12 @@ impl SolutionDesignerView {
         self.status_notice = None;
 
         if can_reuse_live {
+            let target_file = self
+                .selected_document_file(&project)
+                .unwrap_or_else(|| README_FILE_NAME.to_string());
+            let disk_content = read_project_file(&project.dir, &target_file).ok();
+            let attached_lines = clamp_for_doc(disk_content.as_deref().unwrap_or(&self.doc_markdown));
+
             self.pending_turn_rollback = Some(TurnRollbackSnapshot {
                 feed_len: self.feed.len(),
                 stage: self.stage,
@@ -1090,12 +1207,13 @@ impl SolutionDesignerView {
                 draft_reply: None,
                 draft_refinement: Some(instructions.clone()),
             });
-            self.push_chat_item(ChatSender::User, instructions.clone(), cx);
+            self.push_chat_item_with_attachment(
+                ChatSender::User,
+                instructions.clone(),
+                attached_lines.map(LineSelection::label),
+                cx,
+            );
             self.stage = WorkspaceStage::Interviewing;
-            let target_file = self
-                .selected_document_file(&project)
-                .unwrap_or_else(|| README_FILE_NAME.to_string());
-            let disk_content = read_project_file(&project.dir, &target_file).ok();
             if let Some(ref fresh) = disk_content
                 && *fresh != self.doc_markdown
             {
@@ -1114,9 +1232,11 @@ impl SolutionDesignerView {
                 &instructions,
                 disk_content.as_deref(),
                 edited_since_last_turn,
+                attached_lines,
             );
             self.dispatch_answer_turn(prompt, window, cx);
         } else {
+            let attached_lines = clamp_for_doc(&self.doc_markdown);
             let (target_title, target_file, is_readme, ctx) = match &self.selected_target {
                 SelectedTarget::Readme => (
                     "Overview & Ground Rules".to_string(),
@@ -1153,6 +1273,7 @@ impl SolutionDesignerView {
                     target_file,
                     is_readme,
                     instructions,
+                    selected_lines: attached_lines,
                 },
                 model_override: self.selected_model.clone(),
                 settings,
@@ -1612,9 +1733,24 @@ impl SolutionDesignerView {
     }
 
     fn push_chat_item(&mut self, sender: ChatSender, text: String, cx: &mut Context<Self>) {
+        self.push_chat_item_with_attachment(sender, text, None, cx);
+    }
+
+    fn push_chat_item_with_attachment(
+        &mut self,
+        sender: ChatSender,
+        text: String,
+        attachment_label: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let uid = self.next_feed_uid;
         self.next_feed_uid += 1;
-        self.feed.push(FeedItem::Chat { uid, sender, text });
+        self.feed.push(FeedItem::Chat {
+            uid,
+            sender,
+            text,
+            attachment_label,
+        });
         self.feed_scroll_handle.scroll_to_bottom();
         cx.notify();
     }
@@ -2391,6 +2527,7 @@ impl SolutionDesignerView {
                     uid,
                     sender: ChatSender::Copilot,
                     text,
+                    ..
                 } => h_flex()
                     .w_full()
                     .justify_start()
@@ -2424,6 +2561,7 @@ impl SolutionDesignerView {
                 FeedItem::Chat {
                     sender: ChatSender::User,
                     text,
+                    attachment_label,
                     ..
                 } => h_flex()
                     .w_full()
@@ -2439,12 +2577,33 @@ impl SolutionDesignerView {
                             .child(
                                 h_flex()
                                     .items_center()
-                                    .gap_1p5()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(gpui_kit::white().opacity(0.85))
-                                    .child(Icon::new(LucideIcon::User).xsmall())
-                                    .child("You"),
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(gpui_kit::white().opacity(0.85))
+                                            .child(Icon::new(LucideIcon::User).xsmall())
+                                            .child("You"),
+                                    )
+                                    .when_some(attachment_label.clone(), |row, label| {
+                                        row.child(
+                                            h_flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .px_1p5()
+                                                .py_0p5()
+                                                .rounded(px(4.))
+                                                .bg(gpui_kit::white().opacity(0.18))
+                                                .text_xs()
+                                                .text_color(gpui_kit::white())
+                                                .child(Icon::new(LucideIcon::Paperclip).xsmall())
+                                                .child(label),
+                                        )
+                                    }),
                             )
                             .child(div().text_sm().child(text.clone())),
                     )
@@ -3312,6 +3471,10 @@ impl SolutionDesignerView {
         let view_for_notice = cx.entity();
 
         if self.doc_view_mode == DocViewMode::Code {
+            let can_refine = self.can_refine_selected_target();
+            let current_selection = can_refine.then_some(self.editor_selection_lines).flatten();
+            let doc_editor_for_menu = self.doc_editor.clone();
+
             return v_flex()
                 .flex_1()
                 .min_h_0()
@@ -3346,10 +3509,75 @@ impl SolutionDesignerView {
                 })
                 .child(
                     div()
+                        .relative()
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .child(Editor::new(&self.doc_editor).h(relative(1.0)).w_full()),
+                        .on_action(cx.listener(|this, _: &AttachSelectionToRefine, window, cx| {
+                            this.attach_editor_selection_to_refine(window, cx);
+                        }))
+                        .child(
+                            Editor::new(&self.doc_editor)
+                                .h(relative(1.0))
+                                .w_full()
+                                .context_menu(move |mut menu, _window, cx| {
+                                    let ed = doc_editor_for_menu.read(cx);
+                                    let sel = line_selection_from_rope(ed.text(), ed.selected_range());
+                                    let has_sel = !ed.selected_range().is_empty();
+                                    let editable = ed.is_editable();
+
+                                    if can_refine && let Some(sel) = sel {
+                                        menu = menu
+                                            .menu_with_icon(
+                                                format!("Attach {} to Refine", sel.label()),
+                                                Icon::new(LucideIcon::Paperclip).xsmall(),
+                                                Box::new(AttachSelectionToRefine),
+                                            )
+                                            .separator();
+                                    }
+
+                                    menu.menu_with_disabled(
+                                        "Cut",
+                                        !(editable && has_sel),
+                                        Box::new(EditorCut),
+                                    )
+                                    .menu_with_disabled(
+                                        "Copy",
+                                        !has_sel,
+                                        Box::new(EditorCopy),
+                                    )
+                                    .menu_with_disabled(
+                                        "Paste",
+                                        !editable,
+                                        Box::new(EditorPaste),
+                                    )
+                                    .separator()
+                                    .menu("Select All", Box::new(EditorSelectAll))
+                                }),
+                        )
+                        .when_some(current_selection, |container, sel| {
+                            let already_attached = self.attached_refine_lines == Some(sel);
+                            let btn = Button::new("sd-attach-selection-refine").small();
+                            let btn = if already_attached {
+                                btn.icon(Icon::new(LucideIcon::Check).xsmall())
+                                    .label(format!("Attached ({})", sel.label()))
+                            } else {
+                                btn.primary()
+                                    .icon(Icon::new(LucideIcon::Paperclip).xsmall())
+                                    .label(format!("Attach {} to Refine", sel.label()))
+                            };
+                            container.child(
+                                div()
+                                    .absolute()
+                                    .bottom_3()
+                                    .right_4()
+                                    .shadow_md()
+                                    .rounded(theme.radius)
+                                    .child(btn.on_click(cx.listener(|this, _, window, cx| {
+                                        this.attach_editor_selection_to_refine(window, cx);
+                                    }))),
+                            )
+                        }),
                 )
                 .into_any_element();
         }
@@ -3449,11 +3677,47 @@ impl SolutionDesignerView {
             .border_color(theme.border)
             .bg(theme.sidebar)
             .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.foreground)
-                    .child("What should be revised or expanded?"),
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.foreground)
+                            .child("What should be revised or expanded?"),
+                    )
+                    .when_some(self.attached_refine_lines, |row, attached| {
+                        row.child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .pl_2()
+                                .pr_1()
+                                .py_0p5()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(theme.primary.opacity(0.4))
+                                .bg(theme.primary.opacity(0.1))
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.primary)
+                                .child(Icon::new(LucideIcon::Paperclip).xsmall())
+                                .child(attached.label())
+                                .child(
+                                    Button::new("sd-detach-refine-lines")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(Icon::new(LucideIcon::X).xsmall())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.attached_refine_lines = None;
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                    }),
             )
             .child(Textarea::new(&self.refinement_input).h(px(88.)))
             .child(
@@ -3467,6 +3731,7 @@ impl SolutionDesignerView {
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.is_refining = false;
+                                this.attached_refine_lines = None;
                                 this.refinement_input.update(cx, |input, cx| {
                                     input.set_value("", window, cx);
                                 });
@@ -3579,4 +3844,76 @@ fn format_rfc3339_short(raw: &str) -> String {
     DateTime::parse_from_rfc3339(raw)
         .map(|dt| dt.with_timezone(&Local).format("%b %d, %H:%M").to_string())
         .unwrap_or_else(|_| "-".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_selection_from_rope_handles_empty_single_and_multiline_ranges() {
+        let empty = Rope::from("");
+        assert_eq!(line_selection_from_rope(&empty, 0..0), None);
+
+        let rope = Rope::from("first line\nsecond line\nthird line\n");
+        // Collapsed caret
+        assert_eq!(line_selection_from_rope(&rope, 3..3), None);
+
+        // Partial single-line selection
+        assert_eq!(
+            line_selection_from_rope(&rope, 0..5),
+            LineSelection::new(1, 1)
+        );
+
+        // Full single-line selection ending right at column 0 of line 2 (trailing '\n')
+        assert_eq!(
+            line_selection_from_rope(&rope, 0..11),
+            LineSelection::new(1, 1)
+        );
+
+        // Multi-line mid-line to mid-line
+        assert_eq!(
+            line_selection_from_rope(&rope, 6..28),
+            LineSelection::new(1, 3)
+        );
+
+        // Multi-line ending at column 0 of line 4 (select-all with trailing '\n')
+        assert_eq!(
+            line_selection_from_rope(&rope, 0..rope.len()),
+            LineSelection::new(1, 3)
+        );
+
+        // Reversed and out-of-bounds range
+        assert_eq!(
+            line_selection_from_rope(&rope, 999..12),
+            LineSelection::new(2, 3)
+        );
+    }
+
+    #[test]
+    fn line_selection_from_rope_handles_crlf_utf8_and_blank_lines() {
+        let crlf = Rope::from("alpha\r\nbeta\r\ngamma");
+        // Selecting "alpha\r\n" ends at column 0 of row 1
+        assert_eq!(
+            line_selection_from_rope(&crlf, 0..7),
+            LineSelection::new(1, 1)
+        );
+        assert_eq!(
+            line_selection_from_rope(&crlf, 7..14),
+            LineSelection::new(2, 3)
+        );
+
+        let utf8 = Rope::from("héllo 🌍\nworld");
+        assert_eq!(
+            line_selection_from_rope(&utf8, 0.."héllo 🌍".len()),
+            LineSelection::new(1, 1)
+        );
+
+        let blank = Rope::from("a\n\nb");
+        // Selecting the blank line's '\n' (offset 2..3 -> row 1 col 0 to row 2 col 0)
+        assert_eq!(
+            line_selection_from_rope(&blank, 2..3),
+            LineSelection::new(2, 2)
+        );
+    }
 }
