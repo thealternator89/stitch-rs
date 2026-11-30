@@ -32,7 +32,8 @@ use crate::ui::components::{
     MarkdownView, ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState,
     display_repo_name, new_chat_input_state, normalize_default_model, open_reset_confirm_modal,
     open_timeout_modal, render_active_error_banner, render_chat_input, render_context_pill,
-    render_tool_reset_button, should_submit_chat_input, summarize_single_line,
+    render_notice_banner, render_tool_reset_button, should_submit_chat_input,
+    summarize_single_line,
 };
 
 const TOOL_NAME: &str = "Code Explainer";
@@ -66,6 +67,16 @@ enum RetryableTurn {
     Answer(String),
 }
 
+#[derive(Debug, Clone)]
+struct TurnRollbackSnapshot {
+    feed_len: usize,
+    stage: Stage,
+    is_waiting_for_user: bool,
+    suggestions: Vec<String>,
+    draft_reply: Option<String>,
+    draft_refinement: Option<String>,
+}
+
 pub struct CodeExplainerView {
     app_state: Entity<AppState>,
     service: Arc<CodeExplainerService>,
@@ -97,6 +108,7 @@ pub struct CodeExplainerView {
     validation_error: Option<String>,
     status_notice: Option<String>,
     last_retry_turn: Option<RetryableTurn>,
+    pending_turn_rollback: Option<TurnRollbackSnapshot>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -217,6 +229,7 @@ impl CodeExplainerView {
             validation_error: None,
             status_notice: None,
             last_retry_turn: None,
+            pending_turn_rollback: None,
             _subscriptions: vec![
                 state_sub,
                 model_sub,
@@ -302,6 +315,7 @@ impl CodeExplainerView {
         self.validation_error = None;
         self.status_notice = None;
         self.saved_path = None;
+        self.pending_turn_rollback = None;
         self.feed.clear();
         self.current_suggestions.clear();
         self.doc_markdown.clear();
@@ -350,15 +364,30 @@ impl CodeExplainerView {
         }
         self.reply_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        self.submit_answer(text, window, cx);
+        self.submit_answer(text, true, window, cx);
     }
 
-    fn submit_answer(&mut self, answer: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn submit_answer(
+        &mut self,
+        answer: String,
+        restore_draft: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let trimmed = answer.trim().to_string();
         if trimmed.is_empty() || self.is_generating {
             return;
         }
         self.validation_error = None;
+        self.status_notice = None;
+        self.pending_turn_rollback = Some(TurnRollbackSnapshot {
+            feed_len: self.feed.len(),
+            stage: self.stage,
+            is_waiting_for_user: self.is_waiting_for_user,
+            suggestions: self.current_suggestions.clone(),
+            draft_reply: restore_draft.then(|| trimmed.clone()),
+            draft_refinement: None,
+        });
         self.current_suggestions.clear();
         self.push_chat_item(ChatSender::User, trimmed.clone(), cx);
         self.dispatch_answer_turn(trimmed, window, cx);
@@ -372,6 +401,15 @@ impl CodeExplainerView {
         if instructions.is_empty() {
             return;
         }
+        self.status_notice = None;
+        self.pending_turn_rollback = Some(TurnRollbackSnapshot {
+            feed_len: self.feed.len(),
+            stage: self.stage,
+            is_waiting_for_user: false,
+            suggestions: Vec::new(),
+            draft_reply: None,
+            draft_refinement: Some(instructions.clone()),
+        });
         self.push_chat_item(ChatSender::User, instructions.clone(), cx);
         self.refinement_input
             .update(cx, |input, cx| input.set_value("", window, cx));
@@ -389,6 +427,7 @@ impl CodeExplainerView {
     }
 
     fn dispatch_answer_turn(&mut self, prompt_text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.status_notice = None;
         self.is_generating = true;
         self.is_waiting_for_user = false;
         self.last_retry_turn = Some(RetryableTurn::Answer(prompt_text.clone()));
@@ -435,6 +474,7 @@ impl CodeExplainerView {
                         } => {
                             this.is_generating = false;
                             this.is_waiting_for_user = true;
+                            this.pending_turn_rollback = None;
                             this.current_suggestions = suggested_answers;
                             this.push_chat_item(ChatSender::Copilot, text, cx);
                             this.set_task(None, cx);
@@ -452,6 +492,7 @@ impl CodeExplainerView {
                             this.is_generating = false;
                             this.is_waiting_for_user = false;
                             this.is_refining = false;
+                            this.pending_turn_rollback = None;
                             this.current_suggestions.clear();
                             this.set_task(None, cx);
                             NotificationService::show_if_unfocused(
@@ -501,6 +542,7 @@ impl CodeExplainerView {
                             this.active_db_session_id = updated_sid;
                             this.cumulative_usage = Some(cumulative_usage);
                             this.is_generating = false;
+                            this.pending_turn_rollback = None;
                             if !received_question
                                 && !received_documentation
                                 && this.stage == Stage::Investigating
@@ -576,8 +618,58 @@ impl CodeExplainerView {
         }
     }
 
+    fn cancel_active_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_generating {
+            return;
+        }
+        if let Some(snapshot) = self.pending_turn_rollback.take() {
+            self.session_run_id = self.session_run_id.wrapping_add(1);
+            let service = Arc::clone(&self.service);
+            runtime().spawn(async move {
+                service.cancel_turn().await;
+            });
+            self.is_generating = false;
+            self.feed.truncate(snapshot.feed_len);
+            self.stage = snapshot.stage;
+            self.is_waiting_for_user = snapshot.is_waiting_for_user;
+            self.current_suggestions = snapshot.suggestions;
+            self.validation_error = None;
+            if let Some(draft) = snapshot.draft_reply {
+                if self.reply_input.read(cx).value().trim().is_empty() {
+                    self.reply_input
+                        .update(cx, |input, cx| input.set_value(draft, window, cx));
+                }
+            }
+            if let Some(draft) = snapshot.draft_refinement {
+                if self.refinement_input.read(cx).value().trim().is_empty() {
+                    self.refinement_input
+                        .update(cx, |input, cx| input.set_value(draft, window, cx));
+                }
+            }
+            self.is_refining = false;
+            self.status_notice = Some(if snapshot.stage == Stage::DocReady {
+                "Refinement cancelled — previous documentation kept.".to_string()
+            } else {
+                "Turn cancelled — reverted to the previous turn.".to_string()
+            });
+            self.set_task(None, cx);
+            self.feed_scroll_handle.scroll_to_bottom();
+            cx.notify();
+        } else {
+            self.stop_active_session_only(cx);
+            self.feed.clear();
+            self.current_suggestions.clear();
+            self.validation_error = None;
+            self.last_retry_turn = None;
+            self.set_task(None, cx);
+            self.status_notice = Some("Turn cancelled.".to_string());
+            cx.notify();
+        }
+    }
+
     fn stop_active_session_only(&mut self, cx: &mut Context<Self>) {
         self.session_run_id = self.session_run_id.wrapping_add(1);
+        self.pending_turn_rollback = None;
         let service = Arc::clone(&self.service);
         runtime().spawn(async move {
             service.stop().await;
@@ -1359,7 +1451,8 @@ impl CodeExplainerView {
                     )
                     .vertical_scrollbar(&self.feed_scroll_handle),
             )
-            .child(
+            .child({
+                let view_for_notice = cx.entity();
                 v_flex()
                     .gap_3()
                     .px_6()
@@ -1367,6 +1460,19 @@ impl CodeExplainerView {
                     .border_t_1()
                     .border_color(theme.border)
                     .bg(theme.sidebar)
+                    .when_some(self.status_notice.clone(), |footer, note| {
+                        footer.child(render_notice_banner(
+                            "explain-dismiss-notice",
+                            note,
+                            move |_, cx| {
+                                view_for_notice.update(cx, |this, cx| {
+                                    this.status_notice = None;
+                                    cx.notify();
+                                });
+                            },
+                            cx,
+                        ))
+                    })
                     .when(
                         self.is_waiting_for_user && !self.current_suggestions.is_empty(),
                         |footer| {
@@ -1377,7 +1483,7 @@ impl CodeExplainerView {
                                     .disabled(self.is_generating)
                                     .label(sug.clone())
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.submit_answer(value.clone(), window, cx);
+                                        this.submit_answer(value.clone(), false, window, cx);
                                     }))
                             });
                             footer.child(
@@ -1408,24 +1514,32 @@ impl CodeExplainerView {
                                         this.submit_answer(
                                             "Proceed with what you know now and write the documentation."
                                                 .to_string(),
+                                            false,
                                             window,
                                             cx,
                                         );
                                     })),
                             )
-                            .child(
+                            .child(if self.is_generating {
+                                Button::new("explain-cancel-turn")
+                                    .danger()
+                                    .icon(Icon::new(LucideIcon::Square).small())
+                                    .label("Cancel")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.cancel_active_turn(window, cx);
+                                    }))
+                            } else {
                                 Button::new("explain-send-answer")
                                     .primary()
                                     .disabled(!can_reply || !reply_has_text)
-                                    .loading(self.is_generating)
                                     .icon(Icon::new(LucideIcon::Send).small())
                                     .label("Send")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit_reply_input(window, cx);
-                                    })),
-                            ),
-                    ),
-            )
+                                    }))
+                            }),
+                    )
+            })
             .into_any_element()
     }
 
@@ -1436,7 +1550,8 @@ impl CodeExplainerView {
 
         v_flex()
             .size_full()
-            .child(
+            .child({
+                let view_for_notice = cx.entity();
                 div()
                     .flex_1()
                     .min_h_0()
@@ -1444,21 +1559,38 @@ impl CodeExplainerView {
                     .overflow_y_scrollbar()
                     .p_6()
                     .child(
-                        div()
-                            .p_5()
-                            .rounded(theme.radius_lg)
-                            .border_1()
-                            .border_color(theme.border)
-                            .bg(theme.sidebar)
+                        v_flex()
+                            .gap_4()
+                            .when_some(self.status_notice.clone(), |col, note| {
+                                col.child(render_notice_banner(
+                                    "explain-doc-dismiss-notice",
+                                    note,
+                                    move |_, cx| {
+                                        view_for_notice.update(cx, |this, cx| {
+                                            this.status_notice = None;
+                                            cx.notify();
+                                        });
+                                    },
+                                    cx,
+                                ))
+                            })
                             .child(
-                                MarkdownView::new(
-                                    ("explain-final-doc", self.doc_version),
-                                    self.doc_markdown.clone(),
-                                )
-                                .selectable(true),
+                                div()
+                                    .p_5()
+                                    .rounded(theme.radius_lg)
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.sidebar)
+                                    .child(
+                                        MarkdownView::new(
+                                            ("explain-final-doc", self.doc_version),
+                                            self.doc_markdown.clone(),
+                                        )
+                                        .selectable(true),
+                                    ),
                             ),
-                    ),
-            )
+                    )
+            })
             .when(self.is_refining, |pane| {
                 pane.child(
                     v_flex()

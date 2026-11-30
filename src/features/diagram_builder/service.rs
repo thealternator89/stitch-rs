@@ -14,8 +14,8 @@ use crate::features::diagram_builder::renderer::{
 };
 use crate::features::story_elaborator::service::merge_usage;
 use crate::infrastructure::copilot::{
-    CopilotService, SessionOptions, StreamError, create_report_intent_tool, parse_resilient_jsonl,
-    resolve_model_override,
+    CopilotService, SessionOptions, StreamError, TurnCancelGuard, TurnCancelSlot,
+    create_report_intent_tool, parse_resilient_jsonl, resolve_model_override,
 };
 use crate::infrastructure::runtime::runtime;
 use crate::types::{AppSettings, CopilotUsage};
@@ -184,6 +184,7 @@ pub fn extract_mermaid_from_response(raw: &str) -> Option<String> {
 struct ActiveDiagramEntry {
     session_id: u64,
     cancel_tx: watch::Sender<bool>,
+    turn_cancel: TurnCancelSlot,
     session: Arc<Mutex<Option<Arc<Session>>>>,
     cumulative_usage: Arc<Mutex<CopilotUsage>>,
     turn_lock: Arc<Mutex<()>>,
@@ -225,6 +226,8 @@ impl DiagramBuilderService {
 
             let session_id = service.next_session_id.fetch_add(1, Ordering::Relaxed);
             let (cancel_tx, cancel_rx) = watch::channel(false);
+            let turn_cancel = TurnCancelSlot::default();
+            let (turn_cancel_rx, _turn_cancel_guard) = turn_cancel.begin_turn();
             let session_slot = Arc::new(Mutex::new(None));
             let cumulative_usage = Arc::new(Mutex::new(CopilotUsage::default()));
             let turn_lock = Arc::new(Mutex::new(()));
@@ -234,6 +237,7 @@ impl DiagramBuilderService {
                 guard.replace(ActiveDiagramEntry {
                     session_id,
                     cancel_tx: cancel_tx.clone(),
+                    turn_cancel,
                     session: Arc::clone(&session_slot),
                     cumulative_usage: Arc::clone(&cumulative_usage),
                     turn_lock: Arc::clone(&turn_lock),
@@ -241,6 +245,7 @@ impl DiagramBuilderService {
             };
             if let Some(prev) = previous {
                 let _ = prev.cancel_tx.send(true);
+                prev.turn_cancel.cancel_current();
                 if let Some(s) = prev.session.lock().await.take() {
                     let _ = s.disconnect().await;
                 }
@@ -274,7 +279,7 @@ impl DiagramBuilderService {
                 }
             };
 
-            if *cancel_rx.borrow() {
+            if *cancel_rx.borrow() || *turn_cancel_rx.borrow() {
                 service.remove_if_matching(session_id).await;
                 let _ = session.disconnect().await;
                 let _ = tx.send(DiagramStreamEvent::Cancelled);
@@ -287,11 +292,15 @@ impl DiagramBuilderService {
                 build_initial_diagram_prompt(&req.description, req.project_dir.is_some());
 
             let _turn_guard = turn_lock.lock().await;
+            if *cancel_rx.borrow() || *turn_cancel_rx.borrow() {
+                let _ = tx.send(DiagramStreamEvent::Cancelled);
+                return;
+            }
             run_turn_with_validation(
                 &session,
                 &prompt,
                 req.diagram_theme,
-                cancel_rx,
+                turn_cancel_rx,
                 &cumulative_usage,
                 &tx,
                 false,
@@ -317,7 +326,14 @@ impl DiagramBuilderService {
         let service = Arc::clone(self);
 
         runtime().spawn(async move {
-            let (session, cumulative_usage, turn_lock, cancel_rx) = match service
+            let (
+                session,
+                cumulative_usage,
+                turn_lock,
+                session_cancel_rx,
+                turn_cancel_rx,
+                _turn_cancel_guard,
+            ) = match service
                 .ensure_active_session(project_dir, model_override, settings, &tx)
                 .await
             {
@@ -332,11 +348,15 @@ impl DiagramBuilderService {
                 build_change_request_prompt(&change_request, current_mermaid.as_deref());
 
             let _turn_guard = turn_lock.lock().await;
+            if *session_cancel_rx.borrow() || *turn_cancel_rx.borrow() {
+                let _ = tx.send(DiagramStreamEvent::Cancelled);
+                return;
+            }
             run_turn_with_validation(
                 &session,
                 &prompt,
                 diagram_theme,
-                cancel_rx,
+                turn_cancel_rx,
                 &cumulative_usage,
                 &tx,
                 false,
@@ -362,7 +382,14 @@ impl DiagramBuilderService {
         let service = Arc::clone(self);
 
         runtime().spawn(async move {
-            let (session, cumulative_usage, turn_lock, cancel_rx) = match service
+            let (
+                session,
+                cumulative_usage,
+                turn_lock,
+                session_cancel_rx,
+                turn_cancel_rx,
+                _turn_cancel_guard,
+            ) = match service
                 .ensure_active_session(project_dir, model_override, settings, &tx)
                 .await
             {
@@ -377,11 +404,15 @@ impl DiagramBuilderService {
                 build_syntax_fix_prompt(&broken_mermaid, &error, 1, MAX_AUTO_FIX_ATTEMPTS);
 
             let _turn_guard = turn_lock.lock().await;
+            if *session_cancel_rx.borrow() || *turn_cancel_rx.borrow() {
+                let _ = tx.send(DiagramStreamEvent::Cancelled);
+                return;
+            }
             run_turn_with_validation(
                 &session,
                 &prompt,
                 diagram_theme,
-                cancel_rx,
+                turn_cancel_rx,
                 &cumulative_usage,
                 &tx,
                 true,
@@ -405,27 +436,48 @@ impl DiagramBuilderService {
             Arc<Mutex<CopilotUsage>>,
             Arc<Mutex<()>>,
             watch::Receiver<bool>,
+            watch::Receiver<bool>,
+            TurnCancelGuard,
         ),
         DiagramStreamEvent,
     > {
         let lookup = {
             let guard = self.active.lock().await;
             guard.as_ref().map(|e| {
+                let (turn_cancel_rx, turn_cancel_guard) = e.turn_cancel.begin_turn();
                 (
                     Arc::clone(&e.session),
                     Arc::clone(&e.cumulative_usage),
                     Arc::clone(&e.turn_lock),
                     e.cancel_tx.subscribe(),
+                    turn_cancel_rx,
+                    turn_cancel_guard,
                 )
             })
         };
 
-        if let Some((session_slot, cumulative_usage, turn_lock, cancel_rx)) = lookup {
+        if let Some((
+            session_slot,
+            cumulative_usage,
+            turn_lock,
+            session_cancel_rx,
+            turn_cancel_rx,
+            turn_cancel_guard,
+        )) = lookup
+        {
             if let Some(session) = session_slot.lock().await.clone() {
-                if !*cancel_rx.borrow() {
-                    return Ok((session, cumulative_usage, turn_lock, cancel_rx));
+                if !*session_cancel_rx.borrow() {
+                    return Ok((
+                        session,
+                        cumulative_usage,
+                        turn_lock,
+                        session_cancel_rx,
+                        turn_cancel_rx,
+                        turn_cancel_guard,
+                    ));
                 }
             }
+            drop(turn_cancel_guard);
         }
 
         // No active session (e.g. user cancelled a previous turn) — recreate seamlessly.
@@ -440,6 +492,8 @@ impl DiagramBuilderService {
 
         let session_id = self.next_session_id.fetch_add(1, Ordering::Relaxed);
         let (cancel_tx, cancel_rx) = watch::channel(false);
+        let turn_cancel = TurnCancelSlot::default();
+        let (turn_cancel_rx, turn_cancel_guard) = turn_cancel.begin_turn();
         let session_slot = Arc::new(Mutex::new(None));
         let cumulative_usage = Arc::new(Mutex::new(CopilotUsage::default()));
         let turn_lock = Arc::new(Mutex::new(()));
@@ -449,6 +503,7 @@ impl DiagramBuilderService {
             *guard = Some(ActiveDiagramEntry {
                 session_id,
                 cancel_tx,
+                turn_cancel,
                 session: Arc::clone(&session_slot),
                 cumulative_usage: Arc::clone(&cumulative_usage),
                 turn_lock: Arc::clone(&turn_lock),
@@ -480,19 +535,35 @@ impl DiagramBuilderService {
             }
         };
 
-        if *cancel_rx.borrow() {
+        if *cancel_rx.borrow() || *turn_cancel_rx.borrow() {
             self.remove_if_matching(session_id).await;
             let _ = session.disconnect().await;
             return Err(DiagramStreamEvent::Cancelled);
         }
 
         *session_slot.lock().await = Some(Arc::clone(&session));
-        Ok((session, cumulative_usage, turn_lock, cancel_rx))
+        Ok((
+            session,
+            cumulative_usage,
+            turn_lock,
+            cancel_rx,
+            turn_cancel_rx,
+            turn_cancel_guard,
+        ))
+    }
+
+    /// Cancels only the currently running turn while keeping the active session alive.
+    pub async fn cancel_turn(&self) -> bool {
+        let guard = self.active.lock().await;
+        guard
+            .as_ref()
+            .is_some_and(|entry| entry.turn_cancel.cancel_current())
     }
 
     pub async fn stop(&self) -> Option<CopilotUsage> {
         let entry = { self.active.lock().await.take() }?;
         let _ = entry.cancel_tx.send(true);
+        entry.turn_cancel.cancel_current();
         if let Some(session) = entry.session.lock().await.take() {
             let _ = session.disconnect().await;
         }
@@ -626,6 +697,10 @@ async fn run_turn_with_validation(
 
         match validate_candidate_async(candidate, theme).await {
             Ok(rendered) => {
+                if *cancel_rx.borrow() {
+                    let _ = tx.send(DiagramStreamEvent::Cancelled);
+                    return;
+                }
                 let usage_snapshot = cumulative_usage.lock().await.clone();
                 let _ = tx.send(DiagramStreamEvent::DiagramRendered(rendered));
                 let _ = tx.send(DiagramStreamEvent::TurnCompleted {
@@ -635,6 +710,10 @@ async fn run_turn_with_validation(
                 return;
             }
             Err(err) => {
+                if *cancel_rx.borrow() {
+                    let _ = tx.send(DiagramStreamEvent::Cancelled);
+                    return;
+                }
                 last_error = err;
                 if turn_idx + 1 < total_turns {
                     let next_attempt = if initial_is_fix_attempt {

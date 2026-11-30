@@ -38,7 +38,7 @@ use crate::types::{AppSettings, CopilotUsage};
 use crate::ui::components::{
     MarkdownView, ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState,
     new_chat_input_state, normalize_default_model, open_reset_confirm_modal, open_timeout_modal,
-    render_active_error_banner, render_chat_input, render_tool_reset_button,
+    render_active_error_banner, render_chat_input, render_notice_banner, render_tool_reset_button,
     should_submit_chat_input,
 };
 
@@ -109,6 +109,16 @@ enum RetryableTurn {
     Answer(String),
 }
 
+#[derive(Debug, Clone)]
+struct TurnRollbackSnapshot {
+    feed_len: usize,
+    stage: WorkspaceStage,
+    is_waiting_for_user: bool,
+    suggestions: Vec<String>,
+    draft_reply: Option<String>,
+    draft_refinement: Option<String>,
+}
+
 pub struct SolutionDesignerView {
     app_state: Entity<AppState>,
     service: Arc<SolutionDesignerService>,
@@ -163,6 +173,7 @@ pub struct SolutionDesignerView {
 
     validation_error: Option<String>,
     status_notice: Option<String>,
+    pending_turn_rollback: Option<TurnRollbackSnapshot>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -326,6 +337,7 @@ impl SolutionDesignerView {
             last_retry_turn: None,
             validation_error: None,
             status_notice: None,
+            pending_turn_rollback: None,
             _subscriptions: vec![
                 state_sub,
                 model_sub,
@@ -741,6 +753,7 @@ impl SolutionDesignerView {
         self.validation_error = None;
         self.status_notice = None;
         self.is_refining = false;
+        self.pending_turn_rollback = None;
         self.feed.clear();
         self.current_suggestions.clear();
         self.cumulative_usage = None;
@@ -785,15 +798,30 @@ impl SolutionDesignerView {
         }
         self.reply_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        self.submit_answer(text, window, cx);
+        self.submit_answer(text, true, window, cx);
     }
 
-    fn submit_answer(&mut self, answer: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn submit_answer(
+        &mut self,
+        answer: String,
+        restore_draft: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let trimmed = answer.trim().to_string();
         if trimmed.is_empty() || self.is_generating {
             return;
         }
         self.validation_error = None;
+        self.status_notice = None;
+        self.pending_turn_rollback = Some(TurnRollbackSnapshot {
+            feed_len: self.feed.len(),
+            stage: self.stage,
+            is_waiting_for_user: self.is_waiting_for_user,
+            suggestions: self.current_suggestions.clone(),
+            draft_reply: restore_draft.then(|| trimmed.clone()),
+            draft_refinement: None,
+        });
         self.current_suggestions.clear();
         self.push_chat_item(ChatSender::User, trimmed.clone(), cx);
         self.dispatch_answer_turn(trimmed, window, cx);
@@ -821,8 +849,17 @@ impl SolutionDesignerView {
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.is_refining = false;
         self.validation_error = None;
+        self.status_notice = None;
 
         if can_reuse_live {
+            self.pending_turn_rollback = Some(TurnRollbackSnapshot {
+                feed_len: self.feed.len(),
+                stage: self.stage,
+                is_waiting_for_user: false,
+                suggestions: Vec::new(),
+                draft_reply: None,
+                draft_refinement: Some(instructions.clone()),
+            });
             self.push_chat_item(ChatSender::User, instructions.clone(), cx);
             self.stage = WorkspaceStage::Interviewing;
             let target_file = match &self.selected_target {
@@ -891,6 +928,7 @@ impl SolutionDesignerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.status_notice = None;
         self.is_generating = true;
         self.is_waiting_for_user = false;
         self.last_retry_turn = Some(RetryableTurn::Answer(prompt_text.clone()));
@@ -937,6 +975,7 @@ impl SolutionDesignerView {
                         } => {
                             this.is_generating = false;
                             this.is_waiting_for_user = true;
+                            this.pending_turn_rollback = None;
                             this.current_suggestions = suggested_answers;
                             this.push_chat_item(ChatSender::Copilot, text, cx);
                             this.set_task(None, cx);
@@ -998,13 +1037,14 @@ impl SolutionDesignerView {
                             this.active_db_session_id = updated_sid;
                             this.cumulative_usage = Some(cumulative_usage);
                             this.is_generating = false;
+                            this.pending_turn_rollback = None;
                             if !received_question
                                 && !received_complete
                                 && this.stage == WorkspaceStage::Interviewing
                             {
                                 this.is_waiting_for_user = true;
                                 this.validation_error = Some(
-                                    "Copilot finished the turn without sending a structured question or completion signal. Send a follow-up prompt below or click Cancel."
+                                    "Copilot finished the turn without sending a structured question or completion signal. Send a follow-up prompt below or click End Session."
                                         .to_string(),
                                 );
                             }
@@ -1182,6 +1222,7 @@ impl SolutionDesignerView {
         self.is_generating = false;
         self.is_waiting_for_user = false;
         self.is_refining = false;
+        self.pending_turn_rollback = None;
         self.current_suggestions.clear();
         self.set_task(None, cx);
         self.load_selected_document(cx);
@@ -1222,8 +1263,58 @@ impl SolutionDesignerView {
         cx.notify();
     }
 
+    fn cancel_active_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_generating {
+            return;
+        }
+        if let Some(snapshot) = self.pending_turn_rollback.take() {
+            self.session_run_id = self.session_run_id.wrapping_add(1);
+            let service = Arc::clone(&self.service);
+            crate::infrastructure::runtime::runtime().spawn(async move {
+                service.cancel_turn().await;
+            });
+            self.is_generating = false;
+            self.feed.truncate(snapshot.feed_len);
+            self.stage = snapshot.stage;
+            self.is_waiting_for_user = snapshot.is_waiting_for_user;
+            self.current_suggestions = snapshot.suggestions;
+            self.validation_error = None;
+            if let Some(draft) = snapshot.draft_reply {
+                if self.reply_input.read(cx).value().trim().is_empty() {
+                    self.reply_input
+                        .update(cx, |input, cx| input.set_value(draft, window, cx));
+                }
+            }
+            if let Some(draft) = snapshot.draft_refinement {
+                if self.refinement_input.read(cx).value().trim().is_empty() {
+                    self.refinement_input
+                        .update(cx, |input, cx| input.set_value(draft, window, cx));
+                }
+            }
+            self.is_refining = false;
+            self.status_notice = Some(if snapshot.stage == WorkspaceStage::Viewing {
+                "Refinement cancelled — previous document kept.".to_string()
+            } else {
+                "Turn cancelled — reverted to the previous turn.".to_string()
+            });
+            self.set_task(None, cx);
+            self.feed_scroll_handle.scroll_to_bottom();
+            cx.notify();
+        } else {
+            self.stop_active_session_only(cx);
+            self.feed.clear();
+            self.current_suggestions.clear();
+            self.validation_error = None;
+            self.last_retry_turn = None;
+            self.load_selected_document(cx);
+            self.status_notice = Some("Turn cancelled.".to_string());
+            cx.notify();
+        }
+    }
+
     fn stop_active_session_only(&mut self, cx: &mut Context<Self>) {
         self.session_run_id = self.session_run_id.wrapping_add(1);
+        self.pending_turn_rollback = None;
         let service = Arc::clone(&self.service);
         crate::infrastructure::runtime::runtime().spawn(async move {
             service.stop().await;
@@ -2175,10 +2266,10 @@ impl SolutionDesignerView {
                             })
                             .child(
                                 Button::new("sd-cancel-interview")
-                                    .danger()
+                                    .ghost()
                                     .small()
-                                    .icon(Icon::new(LucideIcon::Square).small())
-                                    .label("Cancel")
+                                    .icon(Icon::new(LucideIcon::X).small())
+                                    .label("End Session")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.cancel_interview(window, cx);
                                     })),
@@ -2246,7 +2337,8 @@ impl SolutionDesignerView {
                     )
                     .vertical_scrollbar(&self.feed_scroll_handle),
             )
-            .child(
+            .child({
+                let view_for_notice = cx.entity();
                 v_flex()
                     .gap_3()
                     .px_6()
@@ -2254,6 +2346,19 @@ impl SolutionDesignerView {
                     .border_t_1()
                     .border_color(theme.border)
                     .bg(theme.sidebar)
+                    .when_some(self.status_notice.clone(), |footer, note| {
+                        footer.child(render_notice_banner(
+                            "sd-dismiss-notice",
+                            note,
+                            move |_, cx| {
+                                view_for_notice.update(cx, |this, cx| {
+                                    this.status_notice = None;
+                                    cx.notify();
+                                });
+                            },
+                            cx,
+                        ))
+                    })
                     .when(
                         self.is_waiting_for_user && !self.current_suggestions.is_empty(),
                         |footer| {
@@ -2264,7 +2369,7 @@ impl SolutionDesignerView {
                                     .disabled(self.is_generating)
                                     .label(sug.clone())
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.submit_answer(value.clone(), window, cx);
+                                        this.submit_answer(value.clone(), false, window, cx);
                                     }))
                             });
                             footer.child(
@@ -2295,24 +2400,32 @@ impl SolutionDesignerView {
                                         this.submit_answer(
                                             "Proceed with your recommended options, write the markdown file(s) to disk, and emit the complete signal."
                                                 .to_string(),
+                                            false,
                                             window,
                                             cx,
                                         );
                                     })),
                             )
-                            .child(
+                            .child(if self.is_generating {
+                                Button::new("sd-cancel-turn")
+                                    .danger()
+                                    .icon(Icon::new(LucideIcon::Square).small())
+                                    .label("Cancel")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.cancel_active_turn(window, cx);
+                                    }))
+                            } else {
                                 Button::new("sd-send-answer")
                                     .primary()
                                     .disabled(!can_reply || !reply_has_text)
-                                    .loading(self.is_generating)
                                     .icon(Icon::new(LucideIcon::Send).small())
                                     .label("Send")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit_reply_input(window, cx);
-                                    })),
-                            ),
-                    ),
-            )
+                                    }))
+                            }),
+                    )
+            })
             .into_any_element()
     }
 
@@ -2401,6 +2514,20 @@ impl SolutionDesignerView {
                                             .child("Copilot will read README.md and sibling docs, interview you with /grill-me questions, then write the new area document."),
                                     ),
                             )
+                            .when_some(self.status_notice.clone(), |col, note| {
+                                let view_for_notice = cx.entity();
+                                col.child(render_notice_banner(
+                                    "sd-new-area-dismiss-notice",
+                                    note,
+                                    move |_, cx| {
+                                        view_for_notice.update(cx, |this, cx| {
+                                            this.status_notice = None;
+                                            cx.notify();
+                                        });
+                                    },
+                                    cx,
+                                ))
+                            })
                             .when_some(self.validation_error.clone(), |col, err| {
                                 col.child(
                                     h_flex()
@@ -2470,6 +2597,22 @@ impl SolutionDesignerView {
                         .text_color(theme.muted_foreground)
                         .child("Run the Ground Rules interview to establish shared constraints and scaffold your project's design areas."),
                 )
+                .when_some(self.status_notice.clone(), |col, note| {
+                    let view_for_notice = cx.entity();
+                    col.child(
+                        div().w_full().max_w(px(440.)).child(render_notice_banner(
+                            "sd-ground-rules-dismiss-notice",
+                            note,
+                            move |_, cx| {
+                                view_for_notice.update(cx, |this, cx| {
+                                    this.status_notice = None;
+                                    cx.notify();
+                                });
+                            },
+                            cx,
+                        )),
+                    )
+                })
                 .child(
                     Button::new("sd-run-ground-rules")
                         .primary()
@@ -2791,6 +2934,7 @@ impl SolutionDesignerView {
     fn render_doc_body(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let red = hsla(0.0, 0.78, 0.55, 1.0);
         let view_for_dismiss = cx.entity();
+        let view_for_notice = cx.entity();
 
         div()
             .flex_1()
@@ -2801,6 +2945,19 @@ impl SolutionDesignerView {
             .child(
                 v_flex()
                     .gap_4()
+                    .when_some(self.status_notice.clone(), |col, note| {
+                        col.child(render_notice_banner(
+                            "sd-view-dismiss-notice",
+                            note,
+                            move |_, cx| {
+                                view_for_notice.update(cx, |this, cx| {
+                                    this.status_notice = None;
+                                    cx.notify();
+                                });
+                            },
+                            cx,
+                        ))
+                    })
                     .when_some(self.validation_error.clone(), |col, err| {
                         col.child(render_active_error_banner(
                             "sd-dismiss-view-error",

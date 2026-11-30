@@ -111,6 +111,42 @@ pub fn render_active_error_banner(
         )
 }
 
+/// Renders a compact, dismissible amber notice banner (e.g. for cancelled turns)
+/// without outer margins so it fits cleanly inside chat footers and document panes.
+pub fn render_notice_banner(
+    dismiss_id: &'static str,
+    message: String,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
+
+    h_flex()
+        .w_full()
+        .px_3()
+        .py_2()
+        .gap_2()
+        .items_center()
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(amber.opacity(0.35))
+        .bg(amber.opacity(0.08))
+        .text_xs()
+        .text_color(amber)
+        .child(Icon::new(LucideIcon::Ban).small().flex_shrink_0())
+        .child(div().flex_1().min_w_0().child(message))
+        .child(
+            Button::new(dismiss_id)
+                .ghost()
+                .xsmall()
+                .icon(Icon::new(LucideIcon::X).xsmall())
+                .on_click(move |_, window, cx| {
+                    on_dismiss(window, cx);
+                }),
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

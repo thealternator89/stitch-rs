@@ -9,8 +9,8 @@ use tokio::sync::{Mutex, mpsc, watch};
 
 use crate::features::story_elaborator::prompts::build_story_elaborator_prompt;
 use crate::infrastructure::copilot::{
-    CopilotService, SessionOptions, StreamError, StreamEvent, create_report_intent_tool,
-    create_request_documentation_tool, resolve_model_override,
+    CopilotService, SessionOptions, StreamError, StreamEvent, TurnCancelSlot,
+    create_report_intent_tool, create_request_documentation_tool, resolve_model_override,
 };
 use crate::infrastructure::git::GitService;
 use crate::infrastructure::providers::{build_documentation_provider, discover_known_docs};
@@ -209,6 +209,7 @@ impl Drop for TurnTxGuard {
 struct ActiveElaborationEntry {
     session_id: u64,
     cancel_tx: watch::Sender<bool>,
+    turn_cancel: TurnCancelSlot,
     session: Arc<Mutex<Option<Arc<Session>>>>,
     worktree_info: Arc<Mutex<Option<(PathBuf, PathBuf)>>>,
     cumulative_usage: Arc<Mutex<CopilotUsage>>,
@@ -245,6 +246,8 @@ impl StoryElaboratorService {
             let ticket_key = normalize_ticket_key(req.ticket_data.id.as_deref());
             let session_id = service.next_session_id.fetch_add(1, Ordering::Relaxed);
             let (cancel_tx, cancel_rx) = watch::channel(false);
+            let turn_cancel = TurnCancelSlot::default();
+            let (turn_cancel_rx, _turn_cancel_guard) = turn_cancel.begin_turn();
             let session_slot = Arc::new(Mutex::new(None));
             let worktree_slot = Arc::new(Mutex::new(None));
             let cumulative_usage = Arc::new(Mutex::new(CopilotUsage::default()));
@@ -258,6 +261,7 @@ impl StoryElaboratorService {
                     ActiveElaborationEntry {
                         session_id,
                         cancel_tx: cancel_tx.clone(),
+                        turn_cancel,
                         session: Arc::clone(&session_slot),
                         worktree_info: Arc::clone(&worktree_slot),
                         cumulative_usage: Arc::clone(&cumulative_usage),
@@ -269,6 +273,7 @@ impl StoryElaboratorService {
 
             if let Some(prev) = previous {
                 let _ = prev.cancel_tx.send(true);
+                prev.turn_cancel.cancel_current();
                 let prev_session = prev.session.lock().await.take();
                 if let Some(s) = prev_session {
                     let _ = s.disconnect().await;
@@ -276,7 +281,7 @@ impl StoryElaboratorService {
                 cleanup_worktree_slot(&service.git, &prev.worktree_info).await;
             }
 
-            if *cancel_rx.borrow() {
+            if *cancel_rx.borrow() || *turn_cancel_rx.borrow() {
                 service.remove_if_matching(&ticket_key, session_id).await;
                 let _ = tx.send(ElaborationStreamEvent::Cancelled);
                 return;
@@ -320,7 +325,7 @@ impl StoryElaboratorService {
                 Vec::new()
             };
 
-            if *cancel_rx.borrow() {
+            if *cancel_rx.borrow() || *turn_cancel_rx.borrow() {
                 cleanup_worktree_slot(&service.git, &worktree_slot).await;
                 service.remove_if_matching(&ticket_key, session_id).await;
                 let _ = tx.send(ElaborationStreamEvent::Cancelled);
@@ -371,7 +376,7 @@ impl StoryElaboratorService {
                 }
             };
 
-            if *cancel_rx.borrow() {
+            if *cancel_rx.borrow() || *turn_cancel_rx.borrow() {
                 cleanup_worktree_slot(&service.git, &worktree_slot).await;
                 service.remove_if_matching(&ticket_key, session_id).await;
                 let _ = session.disconnect().await;
@@ -393,9 +398,19 @@ impl StoryElaboratorService {
             );
 
             let _turn_guard = turn_lock.lock().await;
+            if *cancel_rx.borrow() || *turn_cancel_rx.borrow() {
+                let _ = tx.send(ElaborationStreamEvent::Cancelled);
+                return;
+            }
             let _tx_guard = TurnTxGuard::install(current_tx_slot, &tx);
-            let terminal =
-                run_elaboration_turn(&session, &prompt, cancel_rx, &cumulative_usage, &tx).await;
+            let terminal = run_elaboration_turn(
+                &session,
+                &prompt,
+                turn_cancel_rx,
+                &cumulative_usage,
+                &tx,
+            )
+            .await;
             let _ = tx.send(terminal);
         });
 
@@ -415,18 +430,28 @@ impl StoryElaboratorService {
             let lookup = {
                 let guard = service.active_sessions.lock().await;
                 guard.get(&ticket_key).map(|entry| {
+                    let (turn_cancel_rx, turn_cancel_guard) = entry.turn_cancel.begin_turn();
                     (
                         Arc::clone(&entry.session),
                         Arc::clone(&entry.cumulative_usage),
                         Arc::clone(&entry.turn_lock),
                         Arc::clone(&entry.current_tx),
                         entry.cancel_tx.subscribe(),
+                        turn_cancel_rx,
+                        turn_cancel_guard,
                     )
                 })
             };
 
-            let Some((session_slot, cumulative_usage, turn_lock, current_tx_slot, cancel_rx)) =
-                lookup
+            let Some((
+                session_slot,
+                cumulative_usage,
+                turn_lock,
+                current_tx_slot,
+                session_cancel_rx,
+                turn_cancel_rx,
+                _turn_cancel_guard,
+            )) = lookup
             else {
                 let _ = tx.send(ElaborationStreamEvent::Error(
                     "No active story elaboration session found for this ticket. Please start a new session."
@@ -444,13 +469,32 @@ impl StoryElaboratorService {
             };
 
             let _turn_guard = turn_lock.lock().await;
+            if *session_cancel_rx.borrow() || *turn_cancel_rx.borrow() {
+                let _ = tx.send(ElaborationStreamEvent::Cancelled);
+                return;
+            }
             let _tx_guard = TurnTxGuard::install(current_tx_slot, &tx);
-            let terminal =
-                run_elaboration_turn(&session, &answer, cancel_rx, &cumulative_usage, &tx).await;
+            let terminal = run_elaboration_turn(
+                &session,
+                &answer,
+                turn_cancel_rx,
+                &cumulative_usage,
+                &tx,
+            )
+            .await;
             let _ = tx.send(terminal);
         });
 
         rx
+    }
+
+    /// Cancels only the currently running turn for `ticket_id` while keeping the session alive.
+    pub async fn cancel_turn(&self, ticket_id: &str) -> bool {
+        let ticket_key = normalize_ticket_key(Some(ticket_id));
+        let guard = self.active_sessions.lock().await;
+        guard
+            .get(&ticket_key)
+            .is_some_and(|entry| entry.turn_cancel.cancel_current())
     }
 
     pub async fn stop_elaboration(&self, ticket_id: &str) -> Option<CopilotUsage> {
@@ -461,6 +505,7 @@ impl StoryElaboratorService {
         }?;
 
         let _ = entry.cancel_tx.send(true);
+        entry.turn_cancel.cancel_current();
         let session = { entry.session.lock().await.take() };
         if let Some(session) = session {
             let _ = session.disconnect().await;

@@ -38,7 +38,8 @@ use crate::types::{AppSettings, CopilotUsage};
 use crate::ui::components::{
     ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState, display_repo_name,
     new_chat_input_state, normalize_default_model, open_reset_confirm_modal, open_timeout_modal,
-    render_chat_input, render_context_pill, render_tool_reset_button, should_submit_chat_input,
+    render_chat_input, render_context_pill, render_notice_banner, render_tool_reset_button,
+    should_submit_chat_input,
 };
 
 const TOOL_NAME: &str = "Diagram Builder";
@@ -87,6 +88,13 @@ enum RetryableTurn {
     },
 }
 
+#[derive(Debug, Clone)]
+struct TurnRollbackSnapshot {
+    feed_len: usize,
+    failed_validation: Option<FailedValidation>,
+    draft_change: Option<String>,
+}
+
 pub struct DiagramBuilderView {
     app_state: Entity<AppState>,
     service: Arc<DiagramBuilderService>,
@@ -130,6 +138,7 @@ pub struct DiagramBuilderView {
     cumulative_usage: Option<CopilotUsage>,
     active_db_session_id: Option<i64>,
     last_retry_turn: Option<RetryableTurn>,
+    pending_turn_rollback: Option<TurnRollbackSnapshot>,
 
     // Validation failure banner
     failed_validation: Option<FailedValidation>,
@@ -260,6 +269,7 @@ impl DiagramBuilderView {
             cumulative_usage: None,
             active_db_session_id: None,
             last_retry_turn: None,
+            pending_turn_rollback: None,
             failed_validation: None,
             showing_broken_source: false,
             open_menu: None,
@@ -353,6 +363,7 @@ impl DiagramBuilderView {
         self.open_menu = None;
         self.failed_validation = None;
         self.showing_broken_source = false;
+        self.pending_turn_rollback = None;
         self.history.clear();
         self.rendered_diagram = None;
         self.rendered_image = None;
@@ -399,14 +410,26 @@ impl DiagramBuilderView {
         }
         self.change_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        self.dispatch_change(text, window, cx);
+        self.dispatch_change(text, true, window, cx);
     }
 
-    fn dispatch_change(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn dispatch_change(
+        &mut self,
+        prompt: String,
+        restore_draft: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_generating {
             return;
         }
         self.open_menu = None;
+        self.status_notice = None;
+        self.pending_turn_rollback = Some(TurnRollbackSnapshot {
+            feed_len: self.feed.len(),
+            failed_validation: self.failed_validation.clone(),
+            draft_change: restore_draft.then(|| prompt.clone()),
+        });
         self.failed_validation = None;
         self.showing_broken_source = false;
         self.validation_error = None;
@@ -423,6 +446,7 @@ impl DiagramBuilderView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.status_notice = None;
         self.is_generating = true;
         self.last_retry_turn = Some(RetryableTurn::Change {
             prompt: prompt.clone(),
@@ -460,6 +484,12 @@ impl DiagramBuilderView {
             return;
         };
         self.open_menu = None;
+        self.status_notice = None;
+        self.pending_turn_rollback = Some(TurnRollbackSnapshot {
+            feed_len: self.feed.len(),
+            failed_validation: Some(failed.clone()),
+            draft_change: None,
+        });
         self.failed_validation = None;
         self.showing_broken_source = false;
         self.dispatch_retry_fix(failed.broken_mermaid, failed.error, window, cx);
@@ -472,6 +502,7 @@ impl DiagramBuilderView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.status_notice = None;
         self.is_generating = true;
         self.last_retry_turn = Some(RetryableTurn::RetryFix {
             broken_mermaid: broken_mermaid.clone(),
@@ -524,6 +555,7 @@ impl DiagramBuilderView {
                         DiagramStreamEvent::DiagramRendered(rendered) => {
                             this.failed_validation = None;
                             this.showing_broken_source = false;
+                            this.pending_turn_rollback = None;
                             this.history.push(rendered.source.clone());
                             this.apply_rendered_diagram(rendered, cx);
                             this.push_status("Diagram updated.".to_string(), false, cx);
@@ -550,6 +582,7 @@ impl DiagramBuilderView {
                                 error,
                                 attempts,
                             });
+                            this.pending_turn_rollback = None;
                             NotificationService::show_if_unfocused(
                                 window,
                                 "Diagram Builder",
@@ -562,6 +595,7 @@ impl DiagramBuilderView {
                             diagram_updated,
                         } => {
                             this.is_generating = false;
+                            this.pending_turn_rollback = None;
                             this.cumulative_usage = Some(cumulative_usage.clone());
                             let ctx_ref = {
                                 let short: String =
@@ -861,20 +895,41 @@ impl DiagramBuilderView {
             .detach();
     }
 
-    fn cancel_active_turn(&mut self, cx: &mut Context<Self>) {
+    fn cancel_active_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_generating {
+            return;
+        }
         self.session_run_id = self.session_run_id.wrapping_add(1);
-        let service = Arc::clone(&self.service);
-        runtime().spawn(async move {
-            service.stop().await;
-        });
         self.is_generating = false;
         self.set_task(None, cx);
 
-        if self.history.is_empty() {
+        if let Some(snapshot) = self.pending_turn_rollback.take() {
+            let service = Arc::clone(&self.service);
+            runtime().spawn(async move {
+                service.cancel_turn().await;
+            });
+            self.feed.truncate(snapshot.feed_len);
+            self.failed_validation = snapshot.failed_validation;
+            self.showing_broken_source = false;
+            if let Some(draft) = snapshot.draft_change {
+                if self.change_input.read(cx).value().trim().is_empty() {
+                    self.change_input
+                        .update(cx, |input, cx| input.set_value(draft, window, cx));
+                }
+            }
+            self.status_notice = Some("Turn cancelled — reverted to the previous turn.".to_string());
+            self.feed_scroll_handle.scroll_to_bottom();
+        } else {
+            let service = Arc::clone(&self.service);
+            runtime().spawn(async move {
+                service.stop().await;
+            });
+            self.feed.clear();
+            self.failed_validation = None;
+            self.showing_broken_source = false;
+            self.last_retry_turn = None;
             self.screen = ViewScreen::Start;
             self.status_notice = Some("Diagram generation cancelled.".to_string());
-        } else {
-            self.push_status("Cancelled.".to_string(), false, cx);
         }
         cx.notify();
     }
@@ -953,6 +1008,7 @@ impl DiagramBuilderView {
         self.cumulative_usage = None;
         self.active_db_session_id = None;
         self.last_retry_turn = None;
+        self.pending_turn_rollback = None;
         self.failed_validation = None;
         self.showing_broken_source = false;
         self.open_menu = None;
@@ -1962,37 +2018,55 @@ impl DiagramBuilderView {
                     )
                     .vertical_scrollbar(&self.feed_scroll_handle),
             )
-            .child(
-                h_flex()
-                    .items_end()
+            .child({
+                let view_for_notice = cx.entity();
+                v_flex()
                     .gap_2()
                     .px_4()
                     .py_3()
                     .border_t_1()
                     .border_color(theme.border)
                     .bg(theme.sidebar)
-                    .child(render_chat_input(&self.change_input, self.is_generating))
-                    .child(if self.is_generating {
-                        Button::new("diagram-cancel-turn")
-                            .danger()
-                            .small()
-                            .icon(Icon::new(LucideIcon::Square).small())
-                            .label("Cancel")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.cancel_active_turn(cx);
-                            }))
-                    } else {
-                        Button::new("diagram-send-change")
-                            .primary()
-                            .small()
-                            .disabled(!has_change_text)
-                            .icon(Icon::new(LucideIcon::Send).small())
-                            .label("Send")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.submit_change_input(window, cx);
-                            }))
-                    }),
-            )
+                    .when_some(self.status_notice.clone(), |footer, note| {
+                        footer.child(render_notice_banner(
+                            "diagram-dismiss-notice",
+                            note,
+                            move |_, cx| {
+                                view_for_notice.update(cx, |this, cx| {
+                                    this.status_notice = None;
+                                    cx.notify();
+                                });
+                            },
+                            cx,
+                        ))
+                    })
+                    .child(
+                        h_flex()
+                            .items_end()
+                            .gap_2()
+                            .child(render_chat_input(&self.change_input, self.is_generating))
+                            .child(if self.is_generating {
+                                Button::new("diagram-cancel-turn")
+                                    .danger()
+                                    .small()
+                                    .icon(Icon::new(LucideIcon::Square).small())
+                                    .label("Cancel")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.cancel_active_turn(window, cx);
+                                    }))
+                            } else {
+                                Button::new("diagram-send-change")
+                                    .primary()
+                                    .small()
+                                    .disabled(!has_change_text)
+                                    .icon(Icon::new(LucideIcon::Send).small())
+                                    .label("Send")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.submit_change_input(window, cx);
+                                    }))
+                            }),
+                    )
+            })
             .into_any_element()
     }
 }

@@ -13,8 +13,8 @@ use crate::features::solution_designer::prompts::{
 use crate::features::solution_designer::storage::{DesignArea, LoadedProject, ReportedArea};
 use crate::features::story_elaborator::service::merge_usage;
 use crate::infrastructure::copilot::{
-    CopilotService, SessionOptions, StreamError, StreamEvent, create_report_intent_tool,
-    resolve_model_override,
+    CopilotService, SessionOptions, StreamError, StreamEvent, TurnCancelSlot,
+    create_report_intent_tool, resolve_model_override,
 };
 use crate::infrastructure::runtime::runtime;
 use crate::types::{AppSettings, CopilotUsage};
@@ -161,6 +161,7 @@ pub fn parse_design_jsonl_line(line: &str) -> Option<DesignMessage> {
 struct ActiveDesignEntry {
     session_id: u64,
     cancel_tx: watch::Sender<bool>,
+    turn_cancel: TurnCancelSlot,
     session: Arc<Mutex<Option<Arc<Session>>>>,
     cumulative_usage: Arc<Mutex<CopilotUsage>>,
     turn_lock: Arc<Mutex<()>>,
@@ -192,6 +193,8 @@ impl SolutionDesignerService {
         runtime().spawn(async move {
             let session_id = service.next_session_id.fetch_add(1, Ordering::Relaxed);
             let (cancel_tx, cancel_rx) = watch::channel(false);
+            let turn_cancel = TurnCancelSlot::default();
+            let (turn_cancel_rx, _turn_cancel_guard) = turn_cancel.begin_turn();
             let session_slot = Arc::new(Mutex::new(None));
             let cumulative_usage = Arc::new(Mutex::new(CopilotUsage::default()));
             let turn_lock = Arc::new(Mutex::new(()));
@@ -201,6 +204,7 @@ impl SolutionDesignerService {
                 guard.replace(ActiveDesignEntry {
                     session_id,
                     cancel_tx: cancel_tx.clone(),
+                    turn_cancel,
                     session: Arc::clone(&session_slot),
                     cumulative_usage: Arc::clone(&cumulative_usage),
                     turn_lock: Arc::clone(&turn_lock),
@@ -208,6 +212,7 @@ impl SolutionDesignerService {
             };
             if let Some(prev) = previous {
                 let _ = prev.cancel_tx.send(true);
+                prev.turn_cancel.cancel_current();
                 if let Some(s) = prev.session.lock().await.take() {
                     let _ = s.disconnect().await;
                 }
@@ -250,7 +255,7 @@ impl SolutionDesignerService {
                 }
             };
 
-            if *cancel_rx.borrow() {
+            if *cancel_rx.borrow() || *turn_cancel_rx.borrow() {
                 service.remove_if_matching(session_id).await;
                 let _ = session.disconnect().await;
                 let _ = tx.send(DesignStreamEvent::Cancelled);
@@ -306,7 +311,12 @@ impl SolutionDesignerService {
             };
 
             let _turn_guard = turn_lock.lock().await;
-            let terminal = run_turn(&session, &prompt, cancel_rx, &cumulative_usage, &tx).await;
+            if *cancel_rx.borrow() || *turn_cancel_rx.borrow() {
+                let _ = tx.send(DesignStreamEvent::Cancelled);
+                return;
+            }
+            let terminal =
+                run_turn(&session, &prompt, turn_cancel_rx, &cumulative_usage, &tx).await;
             let _ = tx.send(terminal);
         });
 
@@ -324,15 +334,26 @@ impl SolutionDesignerService {
             let lookup = {
                 let guard = service.active.lock().await;
                 guard.as_ref().map(|e| {
+                    let (turn_cancel_rx, turn_cancel_guard) = e.turn_cancel.begin_turn();
                     (
                         Arc::clone(&e.session),
                         Arc::clone(&e.cumulative_usage),
                         Arc::clone(&e.turn_lock),
                         e.cancel_tx.subscribe(),
+                        turn_cancel_rx,
+                        turn_cancel_guard,
                     )
                 })
             };
-            let Some((session_slot, cumulative_usage, turn_lock, cancel_rx)) = lookup else {
+            let Some((
+                session_slot,
+                cumulative_usage,
+                turn_lock,
+                session_cancel_rx,
+                turn_cancel_rx,
+                _turn_cancel_guard,
+            )) = lookup
+            else {
                 let _ = tx.send(DesignStreamEvent::Error(
                     "No active Solution Designer session found. Please start a new session."
                         .to_string(),
@@ -348,16 +369,30 @@ impl SolutionDesignerService {
             };
 
             let _turn_guard = turn_lock.lock().await;
-            let terminal = run_turn(&session, &answer, cancel_rx, &cumulative_usage, &tx).await;
+            if *session_cancel_rx.borrow() || *turn_cancel_rx.borrow() {
+                let _ = tx.send(DesignStreamEvent::Cancelled);
+                return;
+            }
+            let terminal =
+                run_turn(&session, &answer, turn_cancel_rx, &cumulative_usage, &tx).await;
             let _ = tx.send(terminal);
         });
 
         rx
     }
 
+    /// Cancels only the currently running turn while keeping the active session alive.
+    pub async fn cancel_turn(&self) -> bool {
+        let guard = self.active.lock().await;
+        guard
+            .as_ref()
+            .is_some_and(|entry| entry.turn_cancel.cancel_current())
+    }
+
     pub async fn stop(&self) -> Option<CopilotUsage> {
         let entry = { self.active.lock().await.take() }?;
         let _ = entry.cancel_tx.send(true);
+        entry.turn_cancel.cancel_current();
         if let Some(session) = entry.session.lock().await.take() {
             let _ = session.disconnect().await;
         }

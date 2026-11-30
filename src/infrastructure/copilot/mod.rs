@@ -3,6 +3,8 @@ pub mod tools;
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use github_copilot_sdk::session::Session;
@@ -76,6 +78,65 @@ pub enum StreamError {
     Timeout(Duration),
     Cancelled,
     Other(anyhow::Error),
+}
+
+type ActiveTurnCancelSlot = Arc<std::sync::Mutex<Option<(u64, watch::Sender<bool>)>>>;
+
+/// Tracks the active turn's cancellation channel so a single turn can be aborted
+/// without disconnecting the underlying Copilot session.
+#[derive(Clone, Default)]
+pub struct TurnCancelSlot {
+    next_turn_id: Arc<AtomicU64>,
+    active: ActiveTurnCancelSlot,
+}
+
+/// RAII guard that clears a `TurnCancelSlot` when the owning turn finishes,
+/// provided a newer turn has not already replaced it.
+pub struct TurnCancelGuard {
+    slot: ActiveTurnCancelSlot,
+    turn_id: u64,
+}
+
+impl TurnCancelSlot {
+    /// Registers a new turn and returns its cancellation receiver plus an RAII guard.
+    pub fn begin_turn(&self) -> (watch::Receiver<bool>, TurnCancelGuard) {
+        let turn_id = self.next_turn_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let (tx, rx) = watch::channel(false);
+        if let Ok(mut guard) = self.active.lock() {
+            if let Some((_, prev_tx)) = guard.take() {
+                let _ = prev_tx.send(true);
+            }
+            *guard = Some((turn_id, tx));
+        }
+        (
+            rx,
+            TurnCancelGuard {
+                slot: Arc::clone(&self.active),
+                turn_id,
+            },
+        )
+    }
+
+    /// Signals cancellation for the currently active turn, returning `true` if one was active.
+    pub fn cancel_current(&self) -> bool {
+        if let Ok(guard) = self.active.lock() {
+            if let Some((_, tx)) = guard.as_ref() {
+                let _ = tx.send(true);
+                return true;
+            }
+        }
+        false
+    }
+}
+
+impl Drop for TurnCancelGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.slot.lock() {
+            if guard.as_ref().is_some_and(|(id, _)| *id == self.turn_id) {
+                *guard = None;
+            }
+        }
+    }
 }
 
 /// Manages the Copilot SDK client lifecycle, auth checks, cached model discovery, and streaming sessions.
@@ -409,6 +470,11 @@ where
         )));
     }
 
+    if *cancel_rx.borrow() {
+        let _ = session.abort().await;
+        return Err(StreamError::Cancelled);
+    }
+
     let mut last_assistant_message: Option<String> = None;
     let mut active_tool_calls: HashMap<String, String> = HashMap::new();
     let mut usage = CopilotUsage::default();
@@ -418,6 +484,7 @@ where
 
     loop {
         tokio::select! {
+            biased;
             res = cancel_rx.changed() => {
                 if res.is_err() || *cancel_rx.borrow() {
                     let _ = session.abort().await;
@@ -599,8 +666,8 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::{
-        BUNDLED_RUNTIME_DIR_NAME, RUNTIME_NODE_NAME, RUNTIME_WRAPPER_NAME, accumulate_usage,
-        resolve_packaged_runtime_near_exe, resolve_session_model,
+        BUNDLED_RUNTIME_DIR_NAME, RUNTIME_NODE_NAME, RUNTIME_WRAPPER_NAME, TurnCancelSlot,
+        accumulate_usage, resolve_packaged_runtime_near_exe, resolve_session_model,
     };
     use crate::types::CopilotUsage;
     use github_copilot_sdk::session_events::AssistantUsageData;
@@ -711,5 +778,38 @@ mod tests {
         assert_eq!(resolve_packaged_runtime_near_exe(&fake_exe), Some(wrapper));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn turn_cancel_slot_cancels_active_turn_and_clears_on_drop() {
+        let slot = TurnCancelSlot::default();
+        assert!(!slot.cancel_current());
+
+        let (rx, guard) = slot.begin_turn();
+        assert!(!*rx.borrow());
+        assert!(slot.cancel_current());
+        assert!(*rx.borrow());
+
+        drop(guard);
+        assert!(!slot.cancel_current());
+    }
+
+    #[test]
+    fn turn_cancel_slot_stale_guard_drop_does_not_clear_newer_turn() {
+        let slot = TurnCancelSlot::default();
+        let (rx1, guard1) = slot.begin_turn();
+        assert!(slot.cancel_current());
+        assert!(*rx1.borrow());
+
+        let (rx2, guard2) = slot.begin_turn();
+        assert!(!*rx2.borrow());
+
+        // Dropping the older turn's guard must not clobber turn 2's cancel handle.
+        drop(guard1);
+        assert!(slot.cancel_current());
+        assert!(*rx2.borrow());
+
+        drop(guard2);
+        assert!(!slot.cancel_current());
     }
 }

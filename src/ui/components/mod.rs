@@ -19,7 +19,8 @@ pub use markdown_view::MarkdownView;
 #[allow(unused_imports)]
 pub use model_dropdown::{ModelDropdown, ModelDropdownEvent, ModelDropdownMode};
 pub use session_context::{
-    display_repo_name, render_active_error_banner, render_context_pill, summarize_single_line,
+    display_repo_name, render_active_error_banner, render_context_pill, render_notice_banner,
+    summarize_single_line,
 };
 pub use timeout_modal::open_timeout_modal;
 pub use tool_reset::{
