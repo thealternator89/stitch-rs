@@ -310,8 +310,8 @@ impl Default for CopilotAuthStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LifecycleGroup {
     Ideation,
-    SolutionDesign,
-    Build,
+    Architecture,
+    Planning,
     Review,
 }
 
@@ -319,8 +319,8 @@ impl LifecycleGroup {
     pub fn label(self) -> &'static str {
         match self {
             Self::Ideation => "IDEATION",
-            Self::SolutionDesign => "SOLUTION DESIGN",
-            Self::Build => "BUILD",
+            Self::Architecture => "ARCHITECTURE",
+            Self::Planning => "PLANNING",
             Self::Review => "REVIEW",
         }
     }

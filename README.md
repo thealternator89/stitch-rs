@@ -43,7 +43,7 @@ Stitch is an AI-powered desktop assistant for senior engineers, technical busine
   - Produces documentation covering overview, architecture and components (with mermaid diagrams), data flow, key algorithms, data models, configuration, error handling, testing and open questions.
   - Request changes or expansions to the result, copy it to the clipboard, or Save as Markdown.
 
-### Solution Design
+### Architecture
 
 - **Solution Designer**
   - Organize greenfield or high-level solution design into project subdirectories under a configurable base folder on disk, tracked via `.stitch.json`.
@@ -56,20 +56,15 @@ Stitch is an AI-powered desktop assistant for senior engineers, technical busine
   - Automatically validates Mermaid syntax and triggers up to 3 Copilot auto-fix attempts on parse/render errors (with manual Retry Fix and broken-source inspection if exhausted).
   - In-memory snapshot history with Undo/Redo (`Cmd/Ctrl+Z` and `Shift+Cmd/Ctrl+Z`), keeping subsequent AI edits anchored to the active snapshot.
   - Copy Mermaid syntax or PNG image to clipboard, and save diagrams to disk as `.mmd`, `.svg`, or `.png`.
+
+### Planning
+
 - **Story Writer**
   - Card-based UI for configuring story generation.
   - Confluence page search with autocomplete (CQL) for extra context.
   - Feature ID autocomplete for Azure DevOps and GitHub.
   - Generates structured stories (title, description, acceptance criteria) with your chosen AI model.
   - Select generated stories and write them back as new stories or issues linked to the Feature.
-- **Test Case Writer**
-  - Search Azure DevOps work items or GitHub issues as context via autocomplete.
-  - Generates test cases from ticket context with a selectable model.
-  - Edit generated cases: reorder, delete and restore rows.
-  - Write back as comments or child tasks / sub-issues.
-
-### Build
-
 - **Story Elaborator**
   - Multi-turn chat with Copilot that turns tickets into detailed markdown implementation plans.
   - Isolated worktrees and branch selection, so your working directory is left alone.
@@ -77,6 +72,11 @@ Stitch is an AI-powered desktop assistant for senior engineers, technical busine
   - Automatically retrieves Confluence pages linked from the ticket.
   - Save the plan to the repo (e.g. `implementation_plan.md`) and/or post it as a ticket comment.
   - Request changes or expansions to the result, copy it to the clipboard, or Save as Markdown.
+- **Test Case Writer**
+  - Search Azure DevOps work items or GitHub issues as context via autocomplete.
+  - Generates test cases from ticket context with a selectable model.
+  - Edit generated cases: reorder, delete and restore rows.
+  - Write back as comments or child tasks / sub-issues.
 
 ### Review
 

@@ -58,15 +58,17 @@ impl ActiveView {
             &[ActiveView::TShirtEstimator, ActiveView::CodeExplainer],
         ),
         (
-            LifecycleGroup::SolutionDesign,
+            LifecycleGroup::Architecture,
+            &[ActiveView::SolutionDesigner, ActiveView::DiagramBuilder],
+        ),
+        (
+            LifecycleGroup::Planning,
             &[
-                ActiveView::SolutionDesigner,
-                ActiveView::DiagramBuilder,
                 ActiveView::StoryWriter,
+                ActiveView::StoryElaborator,
                 ActiveView::TestCaseWriter,
             ],
         ),
-        (LifecycleGroup::Build, &[ActiveView::StoryElaborator]),
         (LifecycleGroup::Review, &[ActiveView::PrReviewer]),
     ];
 
