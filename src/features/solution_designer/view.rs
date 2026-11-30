@@ -14,7 +14,8 @@ use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, Theme, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, Theme, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, Entity, FontWeight,
@@ -26,15 +27,18 @@ use tokio::sync::mpsc;
 
 use crate::app_state::{ActiveView, AppState};
 use crate::features::settings::SettingsTab;
-use crate::features::solution_designer::prompts::{LineSelection, build_live_refinement_prompt};
+use crate::features::solution_designer::prompts::{
+    AreaDesignMode, LineSelection, PauseSaveTarget, build_live_refinement_prompt,
+    build_pause_and_save_prompt,
+};
 use crate::features::solution_designer::service::{
     DesignSessionKind, DesignStartRequest, DesignStreamEvent, SolutionDesignerService,
 };
 use crate::features::solution_designer::storage::{
-    AreaStatus, DesignArea, LoadedProject, README_FILE_NAME, create_project, list_projects,
-    load_project, next_area_filename, open_directory_in_os, read_project_file,
-    reconcile_ground_rules_areas, record_area_completed, sanitize_relative_md_file,
-    set_area_status, touch_project_document, write_project_file,
+    AreaSaveMode, AreaStatus, DesignArea, GroundRulesStatus, LoadedProject, README_FILE_NAME,
+    create_project, list_projects, load_project, next_area_filename, open_directory_in_os,
+    read_project_file, reconcile_ground_rules_with_status, record_area_saved,
+    sanitize_relative_md_file, set_area_status, touch_project_document, write_project_file,
 };
 use crate::infrastructure::copilot::CopilotService;
 use crate::infrastructure::notifications::NotificationService;
@@ -49,6 +53,9 @@ use crate::ui::components::{
 
 const TOOL_NAME: &str = "Solution Designer";
 const AUTOSAVE_DEBOUNCE_MS: u64 = 650;
+
+type LeaveInterviewCallback =
+    std::rc::Rc<dyn Fn(&mut SolutionDesignerView, &mut Window, &mut Context<SolutionDesignerView>)>;
 
 gpui_kit::actions!(solution_designer, [AttachSelectionToRefine]);
 
@@ -158,7 +165,10 @@ enum FeedItem {
 #[derive(Debug, Clone)]
 enum RetryableTurn {
     Start(DesignStartRequest),
-    Answer(String),
+    Answer {
+        prompt: String,
+        is_pause_save: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -221,6 +231,8 @@ pub struct SolutionDesignerView {
     // Interview / Q&A stream state
     is_generating: bool,
     is_waiting_for_user: bool,
+    pending_pause_save: bool,
+    close_session_after_turn: bool,
     session_run_id: u64,
     feed: Vec<FeedItem>,
     next_feed_uid: usize,
@@ -416,6 +428,8 @@ impl SolutionDesignerView {
             copy_generation: 0,
             is_generating: false,
             is_waiting_for_user: false,
+            pending_pause_save: false,
+            close_session_after_turn: false,
             session_run_id: 0,
             feed: Vec::new(),
             next_feed_uid: 1,
@@ -584,7 +598,7 @@ impl SolutionDesignerView {
                 self.doc_editor
                     .update(cx, |editor, cx| editor.set_value("", window, cx));
                 self.refresh_projects(window, cx);
-                self.start_ground_rules_session(&project, window, cx);
+                self.start_ground_rules_session(&project, false, window, cx);
             }
             Err(err) => {
                 self.validation_error = Some(err.to_string());
@@ -603,6 +617,8 @@ impl SolutionDesignerView {
         self.stage = WorkspaceStage::Viewing;
         self.active_session = None;
         self.just_completed_ground_rules = false;
+        self.pending_pause_save = false;
+        self.close_session_after_turn = false;
         self.is_refining = false;
         self.editor_selection_lines = None;
         self.attached_refine_lines = None;
@@ -833,6 +849,98 @@ impl SolutionDesignerView {
         cx.notify();
     }
 
+    fn open_leave_interview_modal(
+        &mut self,
+        discard_label: &'static str,
+        detail: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        on_discard: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let view = cx.entity();
+        let is_running = self.is_generating;
+        let can_save_pause = self.is_waiting_for_user && !self.is_generating;
+        let on_discard: LeaveInterviewCallback = std::rc::Rc::new(on_discard);
+
+        window.open_dialog(cx, move |dialog, _window, cx| {
+            let theme = cx.theme();
+            let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
+            let title_text = if is_running {
+                "Cancel Active Turn & Leave?"
+            } else {
+                "Leave Design Interview?"
+            };
+            let view_for_save = view.clone();
+            let view_for_discard = view.clone();
+            let discard_cb = on_discard.clone();
+
+            dialog
+                .w(px(480.))
+                .overlay_closable(true)
+                .close_button(true)
+                .title(
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(LucideIcon::TriangleAlert)
+                                .with_size(Size::Medium)
+                                .text_color(amber),
+                        )
+                        .child(title_text),
+                )
+                .child(
+                    v_flex().gap_2().child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(detail.clone()),
+                    ),
+                )
+                .footer(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("sd-leave-keep")
+                                .ghost()
+                                .label("Keep Working")
+                                .on_click(|_, window, cx| {
+                                    window.close_dialog(cx);
+                                }),
+                        )
+                        .when(can_save_pause, |row| {
+                            row.child(
+                                Button::new("sd-leave-save-pause")
+                                    .primary()
+                                    .icon(Icon::new(LucideIcon::Save).small())
+                                    .label("Save & Pause")
+                                    .on_click(move |_, window, cx| {
+                                        window.close_dialog(cx);
+                                        view_for_save.update(cx, |this, cx| {
+                                            this.pause_and_save_session(window, cx);
+                                        });
+                                    }),
+                            )
+                        })
+                        .child(
+                            Button::new("sd-leave-discard")
+                                .danger()
+                                .icon(Icon::new(LucideIcon::Trash).small())
+                                .label(discard_label)
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    view_for_discard.update(cx, |this, cx| {
+                                        discard_cb(this, window, cx);
+                                    });
+                                }),
+                        ),
+                )
+        });
+    }
+
     fn guard_if_interviewing(
         &mut self,
         window: &mut Window,
@@ -843,25 +951,20 @@ impl SolutionDesignerView {
             action(self, window, cx);
             return;
         }
-        let view = cx.entity();
-        let is_running = self.is_generating;
-        let detail = if is_running {
-            "A Copilot design turn is currently running. Switching away will cancel it and discard the current in-memory Q&A transcript (saved Markdown files on disk are kept)."
+        let detail = if self.is_generating {
+            "A Copilot design turn is currently running. Leaving now will cancel it and discard the current in-memory Q&A transcript (saved Markdown files on disk are kept)."
         } else {
-            "You have an in-progress Q&A interview. Leaving now will stop the session and discard the current in-memory Q&A transcript (saved Markdown files on disk are kept)."
+            "You have an in-progress Q&A interview. You can Save & Pause to write your progress as an Active draft, or discard the current in-memory Q&A transcript."
         };
-        open_reset_confirm_modal(
-            TOOL_NAME,
-            is_running,
-            detail,
-            move |window, cx| {
-                view.update(cx, |this, cx| {
-                    this.stop_active_session_only(cx);
-                    action(this, window, cx);
-                });
-            },
+        self.open_leave_interview_modal(
+            "Discard & Leave",
+            detail.to_string(),
             window,
             cx,
+            move |this, window, cx| {
+                this.stop_active_session_only(cx);
+                action(this, window, cx);
+            },
         );
     }
 
@@ -930,6 +1033,7 @@ impl SolutionDesignerView {
     fn start_ground_rules_session(
         &mut self,
         project: &LoadedProject,
+        is_resume: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -942,6 +1046,7 @@ impl SolutionDesignerView {
             kind: DesignSessionKind::GroundRules {
                 project_name: project.metadata.name.clone(),
                 initial_context: project.metadata.initial_context.clone(),
+                is_resume,
             },
             model_override: self.selected_model.clone(),
             settings,
@@ -954,7 +1059,7 @@ impl SolutionDesignerView {
     fn start_area_design_session(
         &mut self,
         area: DesignArea,
-        is_redesign: bool,
+        mode: AreaDesignMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -973,7 +1078,7 @@ impl SolutionDesignerView {
                 project,
                 area,
                 extra_context,
-                is_redesign,
+                mode,
             },
             model_override: self.selected_model.clone(),
             settings,
@@ -1052,6 +1157,8 @@ impl SolutionDesignerView {
         self.stage = WorkspaceStage::Interviewing;
         self.is_generating = true;
         self.is_waiting_for_user = false;
+        self.pending_pause_save = false;
+        self.close_session_after_turn = false;
         self.last_agent_doc_snapshot = None;
         self.last_retry_turn = Some(RetryableTurn::Start(req.clone()));
         self.session_run_id = self.session_run_id.wrapping_add(1);
@@ -1109,7 +1216,81 @@ impl SolutionDesignerView {
         });
         self.current_suggestions.clear();
         self.push_chat_item(ChatSender::User, trimmed.clone(), cx);
-        self.dispatch_answer_turn(trimmed, window, cx);
+        self.dispatch_answer_turn(trimmed, false, window, cx);
+    }
+
+    fn pause_and_save_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.stage != WorkspaceStage::Interviewing
+            || !self.is_waiting_for_user
+            || self.is_generating
+        {
+            return;
+        }
+        let Some(active_session) = self.active_session.clone() else {
+            return;
+        };
+        let extra_note_raw = self.reply_input.read(cx).value().trim().to_string();
+        let extra_note = (!extra_note_raw.is_empty()).then_some(extra_note_raw);
+
+        let (target_title, target_file) = match &active_session {
+            ActiveSessionContext::AreaDesign(area_id)
+            | ActiveSessionContext::AreaRefine(area_id) => {
+                let area = self
+                    .active_project
+                    .as_ref()
+                    .and_then(|p| p.metadata.areas.iter().find(|a| a.id == *area_id));
+                match area {
+                    Some(a) => (a.title.clone(), a.file.clone()),
+                    None => ("Design Area".to_string(), "design-area.md".to_string()),
+                }
+            }
+            _ => (String::new(), String::new()),
+        };
+
+        let target = match &active_session {
+            ActiveSessionContext::GroundRules => PauseSaveTarget::GroundRules,
+            ActiveSessionContext::ReadmeRefine => PauseSaveTarget::ReadmeRefine,
+            ActiveSessionContext::AreaDesign(_) | ActiveSessionContext::AreaRefine(_) => {
+                PauseSaveTarget::Area {
+                    title: &target_title,
+                    file: &target_file,
+                }
+            }
+            ActiveSessionContext::NewArea {
+                title,
+                suggested_file,
+            } => PauseSaveTarget::NewArea {
+                title,
+                suggested_file,
+            },
+        };
+
+        let prompt = build_pause_and_save_prompt(target, extra_note.as_deref());
+
+        if extra_note.is_some() {
+            self.reply_input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
+
+        self.validation_error = None;
+        self.status_notice = None;
+        self.pending_turn_rollback = Some(TurnRollbackSnapshot {
+            feed_len: self.feed.len(),
+            stage: self.stage,
+            is_waiting_for_user: self.is_waiting_for_user,
+            suggestions: self.current_suggestions.clone(),
+            draft_reply: extra_note.clone(),
+            draft_refinement: None,
+        });
+        self.current_suggestions.clear();
+
+        let feed_text = match extra_note {
+            Some(ref note) => format!("Save progress & pause session\n\n{note}"),
+            None => "Save progress & pause session".to_string(),
+        };
+        self.push_chat_item(ChatSender::User, feed_text, cx);
+        self.dispatch_answer_turn(prompt, true, window, cx);
+        self.set_task(Some("Saving progress and pausing session...".to_string()), cx);
     }
 
     fn can_refine_selected_target(&self) -> bool {
@@ -1118,7 +1299,8 @@ impl SolutionDesignerView {
         };
         match &self.selected_target {
             SelectedTarget::Readme => {
-                project.metadata.ground_rules_completed || !self.doc_markdown.trim().is_empty()
+                project.metadata.effective_ground_rules_status() != GroundRulesStatus::Pending
+                    || !self.doc_markdown.trim().is_empty()
             }
             SelectedTarget::Area(area_id) => project
                 .metadata
@@ -1234,7 +1416,7 @@ impl SolutionDesignerView {
                 edited_since_last_turn,
                 attached_lines,
             );
-            self.dispatch_answer_turn(prompt, window, cx);
+            self.dispatch_answer_turn(prompt, false, window, cx);
         } else {
             let attached_lines = clamp_for_doc(&self.doc_markdown);
             let (target_title, target_file, is_readme, ctx) = match &self.selected_target {
@@ -1285,16 +1467,28 @@ impl SolutionDesignerView {
     fn dispatch_answer_turn(
         &mut self,
         prompt_text: String,
+        is_pause_save: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.status_notice = None;
         self.is_generating = true;
         self.is_waiting_for_user = false;
-        self.last_retry_turn = Some(RetryableTurn::Answer(prompt_text.clone()));
+        self.pending_pause_save = is_pause_save;
+        self.last_retry_turn = Some(RetryableTurn::Answer {
+            prompt: prompt_text.clone(),
+            is_pause_save,
+        });
         self.session_run_id = self.session_run_id.wrapping_add(1);
         let run_id = self.session_run_id;
-        self.set_task(Some("Waiting for Copilot response...".to_string()), cx);
+        self.set_task(
+            Some(if is_pause_save {
+                "Saving progress and pausing session...".to_string()
+            } else {
+                "Waiting for Copilot response...".to_string()
+            }),
+            cx,
+        );
         cx.notify();
 
         let rx = self.service.send_answer(prompt_text);
@@ -1335,6 +1529,7 @@ impl SolutionDesignerView {
                         } => {
                             this.is_generating = false;
                             this.is_waiting_for_user = true;
+                            this.pending_pause_save = false;
                             this.pending_turn_rollback = None;
                             this.current_suggestions = suggested_answers;
                             this.push_chat_item(ChatSender::Copilot, text, cx);
@@ -1350,8 +1545,16 @@ impl SolutionDesignerView {
                             file,
                             summary,
                             areas,
+                            is_partial,
                         } => {
-                            this.handle_session_complete(file, summary, areas, window, cx);
+                            this.handle_session_complete(
+                                file,
+                                summary,
+                                areas,
+                                is_partial,
+                                window,
+                                cx,
+                            );
                         }
                         DesignStreamEvent::TurnCompleted {
                             received_question,
@@ -1397,7 +1600,16 @@ impl SolutionDesignerView {
                             this.active_db_session_id = updated_sid;
                             this.cumulative_usage = Some(cumulative_usage);
                             this.is_generating = false;
+                            this.pending_pause_save = false;
                             this.pending_turn_rollback = None;
+                            if this.close_session_after_turn {
+                                this.close_session_after_turn = false;
+                                this.active_session = None;
+                                let service = Arc::clone(&this.service);
+                                crate::infrastructure::runtime::runtime().spawn(async move {
+                                    service.stop().await;
+                                });
+                            }
                             if !received_question
                                 && !received_complete
                                 && this.stage == WorkspaceStage::Interviewing
@@ -1412,6 +1624,15 @@ impl SolutionDesignerView {
                         }
                         DesignStreamEvent::TimedOut { timeout_secs } => {
                             this.is_generating = false;
+                            this.pending_pause_save = false;
+                            if this.close_session_after_turn {
+                                this.close_session_after_turn = false;
+                                this.active_session = None;
+                                let service = Arc::clone(&this.service);
+                                crate::infrastructure::runtime::runtime().spawn(async move {
+                                    service.stop().await;
+                                });
+                            }
                             if this.stage == WorkspaceStage::Interviewing {
                                 this.is_waiting_for_user = true;
                             }
@@ -1424,11 +1645,29 @@ impl SolutionDesignerView {
                         }
                         DesignStreamEvent::Cancelled => {
                             this.is_generating = false;
+                            this.pending_pause_save = false;
+                            if this.close_session_after_turn {
+                                this.close_session_after_turn = false;
+                                this.active_session = None;
+                                let service = Arc::clone(&this.service);
+                                crate::infrastructure::runtime::runtime().spawn(async move {
+                                    service.stop().await;
+                                });
+                            }
                             this.set_task(None, cx);
                             cx.notify();
                         }
                         DesignStreamEvent::Error(msg) => {
                             this.is_generating = false;
+                            this.pending_pause_save = false;
+                            if this.close_session_after_turn {
+                                this.close_session_after_turn = false;
+                                this.active_session = None;
+                                let service = Arc::clone(&this.service);
+                                crate::infrastructure::runtime::runtime().spawn(async move {
+                                    service.stop().await;
+                                });
+                            }
                             if this.stage == WorkspaceStage::Interviewing {
                                 this.is_waiting_for_user = true;
                             }
@@ -1454,9 +1693,17 @@ impl SolutionDesignerView {
                                     this.stop_active_session_only(cx);
                                     this.begin_session_stream(ctx_kind, req, window, cx);
                                 }
-                                Some(RetryableTurn::Answer(prompt_text)) => {
+                                Some(RetryableTurn::Answer {
+                                    prompt: prompt_text,
+                                    is_pause_save,
+                                }) => {
                                     this.validation_error = None;
-                                    this.dispatch_answer_turn(prompt_text, window, cx);
+                                    this.dispatch_answer_turn(
+                                        prompt_text,
+                                        is_pause_save,
+                                        window,
+                                        cx,
+                                    );
                                 }
                                 None => {}
                             });
@@ -1474,6 +1721,7 @@ impl SolutionDesignerView {
         file: Option<String>,
         summary: Option<String>,
         areas: Vec<crate::features::solution_designer::storage::ReportedArea>,
+        is_partial: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1481,18 +1729,45 @@ impl SolutionDesignerView {
             return;
         };
 
+        let save_as_active = is_partial || self.pending_pause_save;
+        self.pending_pause_save = false;
+
         let ctx = self.active_session.clone();
         match ctx {
             Some(ActiveSessionContext::GroundRules) => {
-                if let Err(err) = reconcile_ground_rules_areas(&mut project, &areas) {
+                let target_status = if save_as_active {
+                    GroundRulesStatus::Active
+                } else {
+                    GroundRulesStatus::Completed
+                };
+                if let Err(err) =
+                    reconcile_ground_rules_with_status(&mut project, &areas, target_status)
+                {
                     self.validation_error = Some(format!("Failed to update .stitch.json: {err}"));
                 }
                 self.selected_target = SelectedTarget::Readme;
-                self.just_completed_ground_rules = true;
+                self.just_completed_ground_rules = !save_as_active;
             }
             Some(ActiveSessionContext::ReadmeRefine) => {
-                if !areas.is_empty() || !project.metadata.ground_rules_completed {
-                    if let Err(err) = reconcile_ground_rules_areas(&mut project, &areas) {
+                let current_status = project.metadata.effective_ground_rules_status();
+                if save_as_active {
+                    if let Err(err) = reconcile_ground_rules_with_status(
+                        &mut project,
+                        &areas,
+                        GroundRulesStatus::Active,
+                    ) {
+                        self.validation_error =
+                            Some(format!("Failed to update .stitch.json: {err}"));
+                    }
+                } else if !areas.is_empty() || current_status != GroundRulesStatus::Completed {
+                    let next_status = if current_status == GroundRulesStatus::Active {
+                        GroundRulesStatus::Active
+                    } else {
+                        GroundRulesStatus::Completed
+                    };
+                    if let Err(err) =
+                        reconcile_ground_rules_with_status(&mut project, &areas, next_status)
+                    {
                         self.validation_error =
                             Some(format!("Failed to update .stitch.json: {err}"));
                     }
@@ -1507,13 +1782,18 @@ impl SolutionDesignerView {
                     .find(|a| a.id == area_id)
                     .map(|a| a.title.clone())
                     .unwrap_or_else(|| "Design Area".to_string());
-                match record_area_completed(
+                let save_mode = if save_as_active {
+                    AreaSaveMode::PausedActive
+                } else {
+                    AreaSaveMode::Completed
+                };
+                match record_area_saved(
                     &mut project,
                     Some(&area_id),
                     &fallback_title,
                     file.as_deref(),
                     summary.as_deref(),
-                    false,
+                    save_mode,
                 ) {
                     Ok(updated) => {
                         self.selected_target = SelectedTarget::Area(updated.id);
@@ -1532,13 +1812,18 @@ impl SolutionDesignerView {
                     .as_deref()
                     .map(|f| sanitize_relative_md_file(f, &title))
                     .unwrap_or(suggested_file);
-                match record_area_completed(
+                let save_mode = if save_as_active {
+                    AreaSaveMode::PausedActive
+                } else {
+                    AreaSaveMode::Completed
+                };
+                match record_area_saved(
                     &mut project,
                     None,
                     &title,
                     Some(&effective_file),
                     summary.as_deref(),
-                    false,
+                    save_mode,
                 ) {
                     Ok(created) => {
                         self.selected_target = SelectedTarget::Area(created.id);
@@ -1557,13 +1842,18 @@ impl SolutionDesignerView {
                     .find(|a| a.id == area_id)
                     .map(|a| a.title.clone())
                     .unwrap_or_else(|| "Design Area".to_string());
-                match record_area_completed(
+                let save_mode = if save_as_active {
+                    AreaSaveMode::PausedActive
+                } else {
+                    AreaSaveMode::Refined
+                };
+                match record_area_saved(
                     &mut project,
                     Some(&area_id),
                     &fallback_title,
                     file.as_deref(),
                     summary.as_deref(),
-                    true,
+                    save_mode,
                 ) {
                     Ok(updated) => {
                         self.selected_target = SelectedTarget::Area(updated.id);
@@ -1589,13 +1879,28 @@ impl SolutionDesignerView {
         self.last_agent_doc_snapshot = Some(self.doc_markdown.clone());
         self.refresh_projects(window, cx);
 
-        NotificationService::show_if_unfocused(
-            window,
-            "Solution Design Complete",
-            summary
-                .as_deref()
-                .unwrap_or("Markdown documentation has been written to disk."),
-        );
+        if save_as_active {
+            self.close_session_after_turn = true;
+            self.status_notice = Some(
+                "Progress saved (marked Active). Click Continue Interview whenever you're ready to pick up where you left off."
+                    .to_string(),
+            );
+            NotificationService::show_if_unfocused(
+                window,
+                "Interview Paused",
+                summary
+                    .as_deref()
+                    .unwrap_or("Progress saved to disk. Continue the interview anytime."),
+            );
+        } else {
+            NotificationService::show_if_unfocused(
+                window,
+                "Solution Design Complete",
+                summary
+                    .as_deref()
+                    .unwrap_or("Markdown documentation has been written to disk."),
+            );
+        }
         cx.notify();
     }
 
@@ -1614,12 +1919,40 @@ impl SolutionDesignerView {
         };
         let next = match current {
             AreaStatus::Finalized => AreaStatus::Drafted,
-            AreaStatus::Planned | AreaStatus::Drafted => AreaStatus::Finalized,
+            AreaStatus::Planned | AreaStatus::Active | AreaStatus::Drafted => AreaStatus::Finalized,
         };
         if let Err(err) = set_area_status(project, area_id, next) {
             self.validation_error = Some(err.to_string());
         } else {
             self.validation_error = None;
+        }
+        cx.notify();
+    }
+
+    fn mark_area_drafted(&mut self, area_id: &str, cx: &mut Context<Self>) {
+        let Some(project) = self.active_project.as_mut() else {
+            return;
+        };
+        if let Err(err) = set_area_status(project, area_id, AreaStatus::Drafted) {
+            self.validation_error = Some(err.to_string());
+        } else {
+            self.validation_error = None;
+        }
+        cx.notify();
+    }
+
+    fn mark_ground_rules_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.active_project.as_mut() else {
+            return;
+        };
+        if let Err(err) =
+            reconcile_ground_rules_with_status(project, &[], GroundRulesStatus::Completed)
+        {
+            self.validation_error = Some(err.to_string());
+        } else {
+            self.validation_error = None;
+            self.status_notice = Some("Overview & Ground Rules marked Ready.".to_string());
+            self.refresh_projects(window, cx);
         }
         cx.notify();
     }
@@ -1635,6 +1968,7 @@ impl SolutionDesignerView {
                 service.cancel_turn().await;
             });
             self.is_generating = false;
+            self.pending_pause_save = false;
             self.feed.truncate(snapshot.feed_len);
             self.stage = snapshot.stage;
             self.is_waiting_for_user = snapshot.is_waiting_for_user;
@@ -1685,6 +2019,8 @@ impl SolutionDesignerView {
         self.stage = WorkspaceStage::Viewing;
         self.is_generating = false;
         self.is_waiting_for_user = false;
+        self.pending_pause_save = false;
+        self.close_session_after_turn = false;
         self.set_task(None, cx);
         cx.notify();
     }
@@ -1715,7 +2051,7 @@ impl SolutionDesignerView {
             let detail = if is_running {
                 "This will cancel the active Copilot design turn and stop the current interview."
             } else {
-                "This will stop the current interview and discard the in-memory Q&A transcript."
+                "This will discard the in-memory Q&A transcript. (Use Save & Pause in the interview header if you want to keep your progress as an Active draft.)"
             };
             open_reset_confirm_modal(
                 TOOL_NAME,
@@ -1864,6 +2200,7 @@ impl SolutionDesignerView {
         let theme = cx.theme().clone();
         let red = hsla(0.0, 0.78, 0.55, 1.0);
         let green = hsla(152.0 / 360.0, 0.76, 0.40, 1.0);
+        let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
         let can_start = !self.project_name_input.read(cx).value().trim().is_empty();
 
         let left_pane = v_flex()
@@ -2010,7 +2347,7 @@ impl SolutionDesignerView {
                     .w_full()
                     .overflow_y_scrollbar()
                     .p_6()
-                    .child(self.render_projects_list(&theme, green, red, cx)),
+                    .child(self.render_projects_list(&theme, green, amber, red, cx)),
             );
 
         h_resizable("solution-designer-landing-split")
@@ -2028,6 +2365,7 @@ impl SolutionDesignerView {
         &self,
         theme: &Theme,
         green: gpui_kit::Hsla,
+        amber: gpui_kit::Hsla,
         red: gpui_kit::Hsla,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2090,6 +2428,12 @@ impl SolutionDesignerView {
             .gap_3()
             .children(self.projects.iter().enumerate().map(|(idx, project)| {
                 let total = project.metadata.areas.len();
+                let active = project
+                    .metadata
+                    .areas
+                    .iter()
+                    .filter(|a| a.status == AreaStatus::Active)
+                    .count();
                 let drafted = project
                     .metadata
                     .areas
@@ -2103,22 +2447,38 @@ impl SolutionDesignerView {
                     .filter(|a| a.status == AreaStatus::Finalized)
                     .count();
 
-                let progress_label = if !project.metadata.ground_rules_completed {
-                    "Ground Rules Pending".to_string()
-                } else if total == 0 {
-                    "Ground Rules Complete".to_string()
-                } else if finalized > 0 {
-                    format!("{drafted}/{total} drafted • {finalized} finalized")
-                } else {
-                    format!("{drafted}/{total} areas drafted")
+                let gr_status = project.metadata.effective_ground_rules_status();
+                let progress_label = match gr_status {
+                    GroundRulesStatus::Pending => "Ground Rules Pending".to_string(),
+                    GroundRulesStatus::Active => "Ground Rules Active".to_string(),
+                    GroundRulesStatus::Completed => {
+                        if total == 0 {
+                            "Ground Rules Complete".to_string()
+                        } else {
+                            let mut parts = vec![format!("{drafted}/{total} drafted")];
+                            if active > 0 {
+                                parts.push(format!("{active} active"));
+                            }
+                            if finalized > 0 {
+                                parts.push(format!("{finalized} finalized"));
+                            }
+                            parts.join(" • ")
+                        }
+                    }
                 };
 
-                let badge_color = if !project.metadata.ground_rules_completed {
-                    theme.muted_foreground
-                } else if total > 0 && finalized == total {
-                    green
-                } else {
-                    theme.primary
+                let badge_color = match gr_status {
+                    GroundRulesStatus::Pending => theme.muted_foreground,
+                    GroundRulesStatus::Active => amber,
+                    GroundRulesStatus::Completed => {
+                        if total > 0 && finalized == total {
+                            green
+                        } else if active > 0 && drafted == 0 {
+                            amber
+                        } else {
+                            theme.primary
+                        }
+                    }
                 };
 
                 let updated_label = format_rfc3339_short(&project.metadata.updated_at);
@@ -2208,6 +2568,7 @@ impl SolutionDesignerView {
         let theme = cx.theme().clone();
         let green = hsla(152.0 / 360.0, 0.76, 0.40, 1.0);
         let indigo = hsla(243.0 / 360.0, 0.75, 0.59, 1.0);
+        let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
 
         let left_sidebar = v_flex()
             .size_full()
@@ -2277,11 +2638,13 @@ impl SolutionDesignerView {
                     .gap_3()
                     .child({
                         let is_selected = self.selected_target == SelectedTarget::Readme;
-                        let (badge_lbl, badge_col) = if project.metadata.ground_rules_completed {
-                            ("Ready", green)
-                        } else {
-                            ("Pending", theme.muted_foreground)
+                        let gr_status = project.metadata.effective_ground_rules_status();
+                        let badge_col = match gr_status {
+                            GroundRulesStatus::Pending => theme.muted_foreground,
+                            GroundRulesStatus::Active => amber,
+                            GroundRulesStatus::Completed => green,
                         };
+                        let badge_lbl = gr_status.label();
                         h_flex()
                             .id("sd-nav-readme")
                             .items_center()
@@ -2366,6 +2729,7 @@ impl SolutionDesignerView {
                         let area_id = area.id.clone();
                         let (status_color, icon) = match area.status {
                             AreaStatus::Planned => (theme.muted_foreground, LucideIcon::FileText),
+                            AreaStatus::Active => (amber, LucideIcon::Clock),
                             AreaStatus::Drafted => (indigo, LucideIcon::FileCheck),
                             AreaStatus::Finalized => (green, LucideIcon::CircleCheck),
                         };
@@ -2466,6 +2830,7 @@ impl SolutionDesignerView {
     fn render_interview_pane(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let mono_font = theme.mono_font_family.clone();
         let indigo = hsla(243.0 / 360.0, 0.75, 0.59, 1.0);
+        let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
         let reply_has_text = !self.reply_input.read(cx).value().trim().is_empty();
         let can_reply = self.is_waiting_for_user && !self.is_generating;
 
@@ -2475,7 +2840,9 @@ impl SolutionDesignerView {
             .map(ActiveSessionContext::label)
             .unwrap_or_else(|| "Design Session".to_string());
 
-        let (pill_label, pill_color) = if self.is_generating {
+        let (pill_label, pill_color) = if self.pending_pause_save && self.is_generating {
+            ("Saving progress...", amber)
+        } else if self.is_generating {
             ("Working...", theme.primary)
         } else if self.is_waiting_for_user {
             ("Waiting for reply", indigo)
@@ -2665,13 +3032,40 @@ impl SolutionDesignerView {
                                 )
                             })
                             .child(
+                                Button::new("sd-pause-and-save")
+                                    .small()
+                                    .disabled(!can_reply)
+                                    .icon(Icon::new(LucideIcon::Save).small())
+                                    .label("Save & Pause")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.pause_and_save_session(window, cx);
+                                    })),
+                            )
+                            .child(
                                 Button::new("sd-cancel-interview")
                                     .ghost()
                                     .small()
                                     .icon(Icon::new(LucideIcon::X).small())
                                     .label("End Session")
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        this.cancel_interview(window, cx);
+                                        if this.feed.is_empty() {
+                                            this.cancel_interview(window, cx);
+                                        } else {
+                                            let detail = if this.is_generating {
+                                                "A Copilot design turn is currently running. Ending now will cancel it and discard the current in-memory Q&A transcript (saved Markdown files on disk are kept)."
+                                            } else {
+                                                "Ending the session will discard the current in-memory Q&A transcript. Use Save & Pause to write your progress as an Active draft before closing."
+                                            };
+                                            this.open_leave_interview_modal(
+                                                "Discard Session",
+                                                detail.to_string(),
+                                                window,
+                                                cx,
+                                                |this, window, cx| {
+                                                    this.cancel_interview(window, cx);
+                                                },
+                                            );
+                                        }
                                     })),
                             ),
                     ),
@@ -2731,7 +3125,11 @@ impl SolutionDesignerView {
                                         .text_xs()
                                         .text_color(theme.muted_foreground)
                                         .child(Spinner::new().small().color(theme.primary))
-                                        .child("Copilot is working..."),
+                                        .child(if self.pending_pause_save {
+                                            "Saving progress to disk..."
+                                        } else {
+                                            "Copilot is working..."
+                                        }),
                                 )
                             }),
                     )
@@ -2960,6 +3358,26 @@ impl SolutionDesignerView {
             .into_any_element()
     }
 
+    fn render_active_draft_banner(&self, message: &'static str, theme: &Theme) -> AnyElement {
+        let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
+        h_flex()
+            .items_center()
+            .gap_2()
+            .mx_6()
+            .mt_4()
+            .px_4()
+            .py_2p5()
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(amber.opacity(0.45))
+            .bg(amber.opacity(0.1))
+            .text_xs()
+            .text_color(amber)
+            .child(Icon::new(LucideIcon::Clock).small())
+            .child(div().flex_1().child(message))
+            .into_any_element()
+    }
+
     fn render_readme_view(
         &self,
         project: &LoadedProject,
@@ -2967,15 +3385,16 @@ impl SolutionDesignerView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let project_clone = project.clone();
+        let gr_status = project.metadata.effective_ground_rules_status();
         let first_planned_id = project
             .metadata
             .areas
             .iter()
-            .find(|a| a.status == AreaStatus::Planned)
+            .find(|a| matches!(a.status, AreaStatus::Planned | AreaStatus::Active))
             .or_else(|| project.metadata.areas.first())
             .map(|a| a.id.clone());
 
-        if !project.metadata.ground_rules_completed && self.doc_markdown.trim().is_empty() {
+        if gr_status == GroundRulesStatus::Pending && self.doc_markdown.trim().is_empty() {
             return v_flex()
                 .size_full()
                 .items_center()
@@ -3019,7 +3438,7 @@ impl SolutionDesignerView {
                         .icon(Icon::new(LucideIcon::Play).small())
                         .label("Start Ground Rules Interview")
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.start_ground_rules_session(&project_clone, window, cx);
+                            this.start_ground_rules_session(&project_clone, false, window, cx);
                         })),
                 )
                 .into_any_element();
@@ -3027,11 +3446,18 @@ impl SolutionDesignerView {
 
         let refine_non_empty = !self.refinement_input.read(cx).value().trim().is_empty();
         let has_doc = !self.doc_markdown.trim().is_empty();
+        let is_active_gr = gr_status == GroundRulesStatus::Active;
 
         v_flex()
             .size_full()
             .bg(theme.background)
             .child(self.render_doc_header("Overview & Ground Rules", README_FILE_NAME, has_doc, theme, cx))
+            .when(is_active_gr, |pane| {
+                pane.child(self.render_active_draft_banner(
+                    "Interview in progress — Ground Rules is paused as Active. Continue the interview to finish scoping and scaffold design areas.",
+                    theme,
+                ))
+            })
             .child(self.render_doc_body(theme, cx))
             .when(self.is_refining, |pane| {
                 pane.child(self.render_refinement_box(refine_non_empty, theme, cx))
@@ -3059,7 +3485,18 @@ impl SolutionDesignerView {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.reload_active_project_from_disk(window, cx);
                                     })),
-                            ),
+                            )
+                            .when(is_active_gr, |row| {
+                                row.child(
+                                    Button::new("sd-readme-mark-ready")
+                                        .small()
+                                        .icon(Icon::new(LucideIcon::CircleCheck).small())
+                                        .label("Mark Ready")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.mark_ground_rules_ready(window, cx);
+                                        })),
+                                )
+                            }),
                     )
                     .child(
                         h_flex()
@@ -3077,7 +3514,26 @@ impl SolutionDesignerView {
                                         })),
                                 )
                             })
-                            .when(self.just_completed_ground_rules, |row| {
+                            .when(is_active_gr, |row| {
+                                let project_for_resume = project_clone.clone();
+                                row.child(
+                                    Button::new("sd-resume-ground-rules")
+                                        .primary()
+                                        .small()
+                                        .disabled(self.is_refining)
+                                        .icon(Icon::new(LucideIcon::Play).small())
+                                        .label("Continue Interview")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.start_ground_rules_session(
+                                                &project_for_resume,
+                                                true,
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                )
+                            })
+                            .when(self.just_completed_ground_rules && !is_active_gr, |row| {
                                 let target_id = first_planned_id.clone();
                                 row.child(
                                     Button::new("sd-continue-to-areas")
@@ -3167,7 +3623,93 @@ impl SolutionDesignerView {
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.start_area_design_session(
                                                 area_for_start.clone(),
-                                                false,
+                                                AreaDesignMode::Initial,
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                ),
+                        ),
+                )
+                .into_any_element();
+        }
+
+        if area.status == AreaStatus::Active {
+            let area_for_resume = area.clone();
+            let area_id_for_mark = area.id.clone();
+            return v_flex()
+                .size_full()
+                .bg(theme.background)
+                .child(self.render_doc_header(&area.title, &area.file, has_doc, theme, cx))
+                .child(self.render_active_draft_banner(
+                    "Interview in progress — this design area is paused as Active. Continue the interview to resolve remaining topics.",
+                    theme,
+                ))
+                .child(self.render_doc_body(theme, cx))
+                .when(self.is_refining, |pane| {
+                    pane.child(self.render_refinement_box(refine_non_empty, theme, cx))
+                })
+                .child(
+                    h_flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .px_6()
+                        .py_3()
+                        .border_t_1()
+                        .border_color(theme.border)
+                        .bg(theme.sidebar)
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Button::new("sd-active-area-reload")
+                                        .ghost()
+                                        .small()
+                                        .icon(Icon::new(LucideIcon::RefreshCw).small())
+                                        .label("Reload from Disk")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.reload_active_project_from_disk(window, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("sd-active-area-mark-drafted")
+                                        .small()
+                                        .icon(Icon::new(LucideIcon::FileCheck).small())
+                                        .label("Mark as Drafted")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.mark_area_drafted(&area_id_for_mark, cx);
+                                        })),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .when(!self.is_refining, |row| {
+                                    row.child(
+                                        Button::new("sd-active-area-refine")
+                                            .small()
+                                            .icon(Icon::new(LucideIcon::Pencil).small())
+                                            .label("Refine")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.is_refining = true;
+                                                cx.notify();
+                                            })),
+                                    )
+                                })
+                                .child(
+                                    Button::new("sd-resume-area-design")
+                                        .primary()
+                                        .small()
+                                        .disabled(self.is_refining)
+                                        .icon(Icon::new(LucideIcon::Play).small())
+                                        .label("Continue Interview")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.start_area_design_session(
+                                                area_for_resume.clone(),
+                                                AreaDesignMode::ResumeActive,
                                                 window,
                                                 cx,
                                             );
@@ -3245,7 +3787,7 @@ impl SolutionDesignerView {
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.start_area_design_session(
                                             area_clone.clone(),
-                                            true,
+                                            AreaDesignMode::Redesign,
                                             window,
                                             cx,
                                         );

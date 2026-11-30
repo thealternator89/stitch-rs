@@ -1,5 +1,20 @@
 use crate::features::solution_designer::storage::{DesignArea, LoadedProject, README_FILE_NAME};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AreaDesignMode {
+    Initial,
+    ResumeActive,
+    Redesign,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseSaveTarget<'a> {
+    GroundRules,
+    ReadmeRefine,
+    Area { title: &'a str, file: &'a str },
+    NewArea { title: &'a str, suggested_file: &'a str },
+}
+
 /// 1-based inclusive line range selected in a document for targeted refinement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LineSelection {
@@ -96,6 +111,7 @@ const SHARED_WORKSPACE_AND_FORMAT_RULES: &str = r##"## Context & Interview Mecha
 - Ask **one question per turn**, then stop and wait for the user's answer.
 - For each question, proactively recommend an option with concise rationale, and provide clickable `suggestedAnswers` (putting your recommended option first, prefixed with `(Recommended)`).
 - If the user asks you to proceed with what you know, wrap up immediately using reasonable recommendations and note any unconfirmed choices under `## Risks & Open Questions`.
+- If the user asks to **pause and save progress** for later, do **NOT** invent or guess unasked decisions — write only what has been discussed/decided so far plus a `## Remaining Interview Topics` section to disk, and emit a `"paused"` JSONL object.
 
 ## Workspace & File Rules
 - Your working directory is the project's documentation folder. Use your file tools to read and write Markdown files directly in this directory.
@@ -110,11 +126,12 @@ const AREA_DESIGN_INTERVIEW_RULES: &str = r##"## Design Focus & Interview Style
 - Stay high-level and solution-oriented: focus on architecture, system boundaries, key decisions & trade-offs, interfaces/contracts, data/control flows (use Mermaid diagrams where helpful), and risks/open questions.
 - Use an opinionated `/grill-me` interview style: walk down each branch of the design tree, resolving dependencies between decisions before moving on."##;
 
-/// Builds the Ground Rules interview prompt for a newly created project.
+/// Builds the Ground Rules interview prompt for a newly created project (or resumes a paused one).
 pub fn build_ground_rules_prompt(
     project_name: &str,
     initial_context: &str,
     custom_general: &str,
+    is_resume: bool,
 ) -> String {
     let custom_block = custom_instructions_block(custom_general);
     let context_str = {
@@ -124,6 +141,13 @@ pub fn build_ground_rules_prompt(
         } else {
             trimmed.to_string()
         }
+    };
+    let resume_block = if is_resume {
+        format!(
+            "\n## Resuming a Paused Ground Rules Session\n- A previous Ground Rules interview was paused early and saved an active draft in `{README_FILE_NAME}` (and possibly initial stub files).\n- **Read `{README_FILE_NAME}` and check existing `.md` files in the directory first** (preserving any manual edits the user made since pausing).\n- Treat already-documented decisions as established and **do NOT re-ask questions already answered in `{README_FILE_NAME}`**. Focus your remaining questions on `## Remaining Interview Topics` and unresolved scope/area breakdown.\n- Once complete, remove the temporary `## Remaining Interview Topics` section from `{README_FILE_NAME}`, write any missing area stub `.md` files, and emit `\"complete\"`.\n"
+        )
+    } else {
+        String::new()
     };
 
     format!(
@@ -138,7 +162,7 @@ Name: {project_name}
 </initial_working_context>
 
 {SHARED_WORKSPACE_AND_FORMAT_RULES}
-
+{resume_block}
 ## Ground Rules Scope & Guardrails
 - **Purpose of this phase**: Establish the framing, shared ground rules, and the **list of design stages/areas** to dig into during later sessions.
 - **Stay out of the weeds**: Do **NOT** ask about technology choices, schemas, APIs, deployment topology, SLOs, or implementation details in this phase. Whenever a deeper technical question or decision surfaces, defer it by adding it as a bullet point under "Key Topics & Questions to Resolve" inside the relevant area's stub file.
@@ -153,18 +177,20 @@ Name: {project_name}
 Choose one of these JSONL schemas:
 - Question (one per turn, then stop to wait for the answer; `suggestedAnswers` is optional):
   `{{"type": "question", "text": "Based on your context, I recommend splitting this into 4 design areas: 1) System Architecture & Boundaries, 2) Core Data & State Model, 3) External Integrations, and 4) Operations & Reliability. Should we keep this breakdown or adjust any areas?", "suggestedAnswers": ["(Recommended) Keep these 4 areas", "Merge Integrations into System Architecture", "Add a Security & Access area"]}}`
+- Paused (emit only if the user asked to pause/save early, after writing `{README_FILE_NAME}`):
+  `{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "areas": []}}`
 - Complete (emit only after writing `{README_FILE_NAME}` and stub `.md` files):
   `{{"type": "complete", "summary": "Established ground rules and 4 initial design areas.", "areas": [{{"id": "system-architecture", "title": "System Architecture", "file": "01-system-architecture.md", "summary": "High-level components, boundaries, and responsibilities"}}]}}`"##
     )
 }
 
-/// Builds the `/grill-me` prompt for designing (or re-designing) a specific area.
+/// Builds the `/grill-me` prompt for designing, resuming, or re-designing a specific area.
 pub fn build_area_design_prompt(
     project: &LoadedProject,
     area: &DesignArea,
     extra_context: &str,
     custom_general: &str,
-    is_redesign: bool,
+    mode: AreaDesignMode,
 ) -> String {
     let custom_block = custom_instructions_block(custom_general);
     let areas_overview = format_areas_overview(project);
@@ -176,10 +202,17 @@ pub fn build_area_design_prompt(
             trimmed.to_string()
         }
     };
-    let mode_note = if is_redesign {
-        "This area already has a draft on disk; read it first, challenge existing assumptions where needed, and rewrite/update the file with the newly agreed design."
-    } else {
-        "Read the existing stub file (if present) and flesh it out into a complete high-level solution design document."
+    let area_file = &area.file;
+    let mode_note = match mode {
+        AreaDesignMode::Initial => {
+            "Read the existing stub file (if present) and flesh it out into a complete high-level solution design document.".to_string()
+        }
+        AreaDesignMode::ResumeActive => format!(
+            "This area has an **active in-progress draft** on disk from a paused interview session. Read `{area_file}` carefully first (preserving any manual edits the user made since pausing). Treat already-documented decisions as established and **do NOT re-ask questions already answered in the draft**; focus your `/grill-me` interview on `## Remaining Interview Topics`, `## Risks & Open Questions`, and remaining unexplored architectural branches. Once complete, update `{area_file}` into a cohesive design document (removing the temporary `## Remaining Interview Topics` section) and emit `\"complete\"`."
+        ),
+        AreaDesignMode::Redesign => {
+            "This area already has a draft on disk; read it first, challenge existing assumptions where needed, and rewrite/update the file with the newly agreed design.".to_string()
+        }
     };
 
     format!(
@@ -220,6 +253,8 @@ Summary: {area_summary}
 Choose one of these JSONL schemas:
 - Question (one per turn, then stop to wait for the answer):
   `{{"type": "question", "text": "...", "suggestedAnswers": ["(Recommended) ...", "..."]}}`
+- Paused (emit only if the user asked to pause/save early, after writing `{area_file}`):
+  `{{"type": "paused", "file": "{area_file}", "summary": "Saved active design draft with remaining interview topics."}}`
 - Complete (emit only after writing `{area_file}`):
   `{{"type": "complete", "file": "{area_file}", "summary": "Concise 1-sentence summary of what was designed in this area."}}"##,
         area_title = area.title,
@@ -293,6 +328,8 @@ Target File: {suggested_file}
 Choose one of these JSONL schemas:
 - Question (one per turn, then stop to wait for the answer):
   `{{"type": "question", "text": "...", "suggestedAnswers": ["(Recommended) ...", "..."]}}`
+- Paused (emit only if the user asked to pause/save early, after writing `{suggested_file}`):
+  `{{"type": "paused", "file": "{suggested_file}", "summary": "Saved active design draft with remaining interview topics."}}`
 - Complete (emit only after writing `{suggested_file}`):
   `{{"type": "complete", "file": "{suggested_file}", "summary": "Concise 1-sentence summary of this new area."}}"##,
         project_name = project.metadata.name,
@@ -323,6 +360,16 @@ pub fn build_standalone_refinement_prompt(
     } else {
         format!(
             "Modify only `{target_file}` (and optionally update `{README_FILE_NAME}`'s index/summary if needed). **Never modify sibling area `.md` files**; note any cross-cutting impacts inside `{target_file}`."
+        )
+    };
+
+    let paused_schema = if is_readme {
+        format!(
+            r#"`{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "areas": []}}`"#
+        )
+    } else {
+        format!(
+            r#"`{{"type": "paused", "file": "{target_file}", "summary": "Saved active draft with remaining interview topics."}}`"#
         )
     };
 
@@ -364,6 +411,8 @@ Name: {project_name}
 Choose one of these JSONL schemas:
 - Question (one per turn, then stop to wait for the answer):
   `{{"type": "question", "text": "...", "suggestedAnswers": ["(Recommended) ...", "..."]}}`
+- Paused (emit only if the user asked to pause/save early, after writing `{target_file}`):
+  {paused_schema}
 - Complete (emit only after writing `{target_file}`):
   {complete_schema}"##,
         project_name = project.metadata.name,
@@ -410,10 +459,81 @@ Refine `{target_file}` according to these instructions (ask clarifying questions
     )
 }
 
+/// Builds a wrap-up prompt when the user clicks "Save & Pause" mid-interview.
+pub fn build_pause_and_save_prompt(
+    target: PauseSaveTarget<'_>,
+    extra_note: Option<&str>,
+) -> String {
+    let extra_note_block = match extra_note.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(note) => format!(
+            "\n<additional_user_note>\nThe user also included this note when pausing:\n{note}\nIncorporate this note into the saved draft before finalizing.\n</additional_user_note>\n"
+        ),
+        None => String::new(),
+    };
+
+    let (target_file, target_rules, paused_schema) = match target {
+        PauseSaveTarget::GroundRules => (
+            README_FILE_NAME.to_string(),
+            format!(
+                "- Write/update `{README_FILE_NAME}` with the project overview, goals/non-goals, ground rules, and any tentative design areas discussed so far.\n- Only create initial area stub `.md` files if the area breakdown was already agreed; otherwise leave stub creation for when the Ground Rules interview resumes.\n- Include any created/agreed areas in `areas`, or `\"areas\": []` if the area list is not yet finalized."
+            ),
+            format!(
+                r#"`{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "areas": []}}`"#
+            ),
+        ),
+        PauseSaveTarget::ReadmeRefine => (
+            README_FILE_NAME.to_string(),
+            format!(
+                "- Update `{README_FILE_NAME}` with the refinement progress and decisions agreed so far.\n- Do not modify existing drafted/finalized area `.md` files.\n- Include `\"areas\": []` (or the updated area list if new areas were already created)."
+            ),
+            format!(
+                r#"`{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "areas": []}}`"#
+            ),
+        ),
+        PauseSaveTarget::Area { title, file } => (
+            file.to_string(),
+            format!(
+                "- Update `{file}` ({title}) with everything decided and discussed so far.\n- **Never modify sibling area `.md` files**."
+            ),
+            format!(
+                r#"`{{"type": "paused", "file": "{file}", "summary": "Saved active draft for {title} with remaining interview topics."}}`"#
+            ),
+        ),
+        PauseSaveTarget::NewArea {
+            title,
+            suggested_file,
+        } => (
+            suggested_file.to_string(),
+            format!(
+                "- Write `{suggested_file}` ({title}) with everything decided and discussed so far.\n- **Never modify sibling area `.md` files**."
+            ),
+            format!(
+                r#"`{{"type": "paused", "file": "{suggested_file}", "summary": "Saved active draft for {title} with remaining interview topics."}}`"#
+            ),
+        ),
+    };
+
+    format!(
+        r##"The user wants to **pause this interview session and save progress** so they can resume later.
+{extra_note_block}
+## Instructions for Saving & Pausing
+1. **Do NOT ask any further questions** and **do NOT invent or guess** architectural decisions for topics we haven't resolved yet.
+2. First reload/read `{target_file}` from disk (if it exists) so you preserve any prior content or manual user edits.
+3. Write an updated **in-progress draft** to `{target_file}` capturing all decisions, rationale, boundaries, and diagrams discussed so far.
+4. Include a `## Remaining Interview Topics` section at the bottom listing the unanswered question(s) and unexplored design branches to pick up next time.
+5. {target_rules}
+6. **NEVER create, edit, or delete `.stitch.json`**.
+7. Only **after** `{target_file}` is written to disk, emit a single standalone JSONL object:
+   {paused_schema}"##
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::solution_designer::storage::{AreaStatus, DesignProjectMetadata};
+    use crate::features::solution_designer::storage::{
+        AreaStatus, DesignProjectMetadata, GroundRulesStatus,
+    };
     use std::path::PathBuf;
 
     fn sample_project() -> LoadedProject {
@@ -425,6 +545,7 @@ mod tests {
                 slug: "demo-platform".to_string(),
                 initial_context: "Event-driven billing".to_string(),
                 ground_rules_completed: true,
+                ground_rules_status: Some(GroundRulesStatus::Completed),
                 created_at: "2026-01-01T00:00:00Z".to_string(),
                 updated_at: "2026-01-01T00:00:00Z".to_string(),
                 areas: vec![DesignArea {
@@ -442,7 +563,7 @@ mod tests {
 
     #[test]
     fn ground_rules_prompt_includes_context_custom_instructions_and_stitch_json_guardrail() {
-        let p = build_ground_rules_prompt("Billing", "Multi-tenant SaaS", "Keep diagrams simple.");
+        let p = build_ground_rules_prompt("Billing", "Multi-tenant SaaS", "Keep diagrams simple.", false);
         assert!(p.contains("Name: Billing"));
         assert!(p.contains("Multi-tenant SaaS"));
         assert!(p.contains("<custom_instructions>\nKeep diagrams simple.\n</custom_instructions>"));
@@ -450,18 +571,43 @@ mod tests {
         assert!(p.contains("Stay out of the weeds"));
         assert!(p.contains("Do **NOT** ask about technology choices"));
         assert!(!p.contains("active-active"));
+        assert!(!p.contains("Resuming a Paused Ground Rules Session"));
         assert!(p.contains("\"type\": \"question\""));
+        assert!(p.contains("\"type\": \"paused\""));
         assert!(p.contains("\"type\": \"complete\""));
+
+        let resumed = build_ground_rules_prompt("Billing", "Multi-tenant SaaS", "", true);
+        assert!(resumed.contains("Resuming a Paused Ground Rules Session"));
+        assert!(resumed.contains("do NOT re-ask questions already answered"));
+        assert!(resumed.contains("## Remaining Interview Topics"));
     }
 
     #[test]
     fn area_design_prompt_includes_target_area_and_sibling_guardrail() {
         let proj = sample_project();
         let area = proj.metadata.areas[0].clone();
-        let p = build_area_design_prompt(&proj, &area, "Focus on idempotency", "", false);
+        let p = build_area_design_prompt(
+            &proj,
+            &area,
+            "Focus on idempotency",
+            "",
+            AreaDesignMode::Initial,
+        );
         assert!(p.contains("01-event-ingestion.md"));
         assert!(p.contains("Focus on idempotency"));
         assert!(p.contains("Never modify sibling area `.md` files"));
+        assert!(p.contains("\"type\": \"paused\""));
+
+        let resumed = build_area_design_prompt(
+            &proj,
+            &area,
+            "",
+            "",
+            AreaDesignMode::ResumeActive,
+        );
+        assert!(resumed.contains("active in-progress draft"));
+        assert!(resumed.contains("do NOT re-ask questions already answered in the draft"));
+        assert!(resumed.contains("## Remaining Interview Topics"));
     }
 
     #[test]
@@ -589,5 +735,44 @@ mod tests {
         assert!(live_changed.contains("<current_document file=\"01-event-ingestion.md\">"));
         assert!(live_changed.contains("<target_selection>"));
         assert!(live_changed.contains("do not estimate line numbers from unnumbered text"));
+    }
+
+    #[test]
+    fn pause_and_save_prompt_covers_all_targets_and_optional_note() {
+        let gr = build_pause_and_save_prompt(PauseSaveTarget::GroundRules, None);
+        assert!(gr.contains("README.md"));
+        assert!(gr.contains("Do NOT ask any further questions"));
+        assert!(gr.contains("do **NOT** invent or guess") || gr.contains("do NOT invent or guess"));
+        assert!(gr.contains("## Remaining Interview Topics"));
+        assert!(gr.contains("\"type\": \"paused\""));
+        assert!(!gr.contains("<additional_user_note>"));
+
+        let readme_refine =
+            build_pause_and_save_prompt(PauseSaveTarget::ReadmeRefine, Some("Keep 3 areas"));
+        assert!(readme_refine.contains("README.md"));
+        assert!(readme_refine.contains("<additional_user_note>"));
+        assert!(readme_refine.contains("Keep 3 areas"));
+
+        let area = build_pause_and_save_prompt(
+            PauseSaveTarget::Area {
+                title: "Event Ingestion",
+                file: "01-event-ingestion.md",
+            },
+            Some("  "),
+        );
+        assert!(area.contains("01-event-ingestion.md"));
+        assert!(area.contains("Event Ingestion"));
+        assert!(!area.contains("<additional_user_note>"));
+
+        let new_area = build_pause_and_save_prompt(
+            PauseSaveTarget::NewArea {
+                title: "Billing",
+                suggested_file: "02-billing.md",
+            },
+            None,
+        );
+        assert!(new_area.contains("02-billing.md"));
+        assert!(new_area.contains("Billing"));
+        assert!(new_area.contains("Never modify sibling area `.md` files"));
     }
 }

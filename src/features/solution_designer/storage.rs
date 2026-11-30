@@ -12,6 +12,7 @@ pub const README_FILE_NAME: &str = "README.md";
 pub enum AreaStatus {
     #[default]
     Planned,
+    Active,
     Drafted,
     Finalized,
 }
@@ -20,8 +21,28 @@ impl AreaStatus {
     pub fn label(self) -> &'static str {
         match self {
             Self::Planned => "Planned",
+            Self::Active => "Active",
             Self::Drafted => "Drafted",
             Self::Finalized => "Finalized",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GroundRulesStatus {
+    #[default]
+    Pending,
+    Active,
+    Completed,
+}
+
+impl GroundRulesStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pending => "Pending",
+            Self::Active => "Active",
+            Self::Completed => "Ready",
         }
     }
 }
@@ -61,9 +82,28 @@ pub struct DesignProjectMetadata {
     pub slug: String,
     pub initial_context: String,
     pub ground_rules_completed: bool,
+    #[serde(default)]
+    pub ground_rules_status: Option<GroundRulesStatus>,
     pub created_at: String,
     pub updated_at: String,
     pub areas: Vec<DesignArea>,
+}
+
+impl DesignProjectMetadata {
+    pub fn effective_ground_rules_status(&self) -> GroundRulesStatus {
+        if let Some(status) = self.ground_rules_status {
+            status
+        } else if self.ground_rules_completed {
+            GroundRulesStatus::Completed
+        } else {
+            GroundRulesStatus::Pending
+        }
+    }
+
+    pub fn set_ground_rules_status(&mut self, status: GroundRulesStatus) {
+        self.ground_rules_status = Some(status);
+        self.ground_rules_completed = status == GroundRulesStatus::Completed;
+    }
 }
 
 impl Default for DesignProjectMetadata {
@@ -75,6 +115,7 @@ impl Default for DesignProjectMetadata {
             slug: String::new(),
             initial_context: String::new(),
             ground_rules_completed: false,
+            ground_rules_status: None,
             created_at: now.clone(),
             updated_at: now,
             areas: Vec::new(),
@@ -223,6 +264,7 @@ pub fn create_project(
             slug,
             initial_context: initial_context.trim().to_string(),
             ground_rules_completed: false,
+            ground_rules_status: Some(GroundRulesStatus::Pending),
             created_at: now.clone(),
             updated_at: now,
             areas: Vec::new(),
@@ -393,9 +435,20 @@ fn extract_heading_or_stem(path: &Path, fallback_stem: &str) -> String {
 
 /// Reconciles `project.metadata.areas` after a Ground Rules (or README refinement) session,
 /// preserving existing area statuses/timestamps and discovering any extra `.md` files written on disk.
+#[allow(dead_code)]
 pub fn reconcile_ground_rules_areas(
     project: &mut LoadedProject,
     reported: &[ReportedArea],
+) -> anyhow::Result<()> {
+    reconcile_ground_rules_with_status(project, reported, GroundRulesStatus::Completed)
+}
+
+/// Reconciles `project.metadata.areas` after a Ground Rules (or README refinement) session,
+/// updating Ground Rules status to `status` and persisting `.stitch.json`.
+pub fn reconcile_ground_rules_with_status(
+    project: &mut LoadedProject,
+    reported: &[ReportedArea],
+    status: GroundRulesStatus,
 ) -> anyhow::Result<()> {
     let now = now_rfc3339();
     let previous_areas = std::mem::take(&mut project.metadata.areas);
@@ -528,21 +581,31 @@ pub fn reconcile_ground_rules_areas(
         }
     }
 
-    project.metadata.ground_rules_completed = true;
+    project.metadata.set_ground_rules_status(status);
     project.metadata.updated_at = now;
     project.metadata.areas = updated_areas;
     save_project_metadata(project)?;
     Ok(())
 }
 
-/// Records completion of an area design, new area, or area refinement session and persists `.stitch.json`.
-pub fn record_area_completed(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AreaSaveMode {
+    /// Full area design or new-area interview completed -> `Drafted`.
+    Completed,
+    /// Interview or refinement saved & paused early -> `Active`.
+    PausedActive,
+    /// Targeted refinement completed -> preserves `Finalized` and `Active`, else `Drafted`.
+    Refined,
+}
+
+/// Records completion or early-pause of an area design, new area, or area refinement session and persists `.stitch.json`.
+pub fn record_area_saved(
     project: &mut LoadedProject,
     existing_area_id: Option<&str>,
     fallback_title: &str,
     reported_file: Option<&str>,
     summary: Option<&str>,
-    preserve_finalized: bool,
+    mode: AreaSaveMode,
 ) -> anyhow::Result<DesignArea> {
     let now = now_rfc3339();
     let sanitized_reported = reported_file
@@ -567,8 +630,14 @@ pub fn record_area_completed(
         if let Some(s) = summary.map(str::trim).filter(|s| !s.is_empty()) {
             area.summary = s.to_string();
         }
-        if !(preserve_finalized && area.status == AreaStatus::Finalized) {
-            area.status = AreaStatus::Drafted;
+        match mode {
+            AreaSaveMode::Completed => area.status = AreaStatus::Drafted,
+            AreaSaveMode::PausedActive => area.status = AreaStatus::Active,
+            AreaSaveMode::Refined => {
+                if !matches!(area.status, AreaStatus::Finalized | AreaStatus::Active) {
+                    area.status = AreaStatus::Drafted;
+                }
+            }
         }
         area.updated_at = now.clone();
         area.clone()
@@ -590,12 +659,16 @@ pub fn record_area_completed(
             id = format!("{base_id}-{idx}");
             idx += 1;
         }
+        let status = match mode {
+            AreaSaveMode::PausedActive => AreaStatus::Active,
+            AreaSaveMode::Completed | AreaSaveMode::Refined => AreaStatus::Drafted,
+        };
         let area = DesignArea {
             id,
             title,
             file,
             summary: summary.map(str::trim).unwrap_or("").to_string(),
-            status: AreaStatus::Drafted,
+            status,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -606,6 +679,31 @@ pub fn record_area_completed(
     project.metadata.updated_at = now;
     save_project_metadata(project)?;
     Ok(result_area)
+}
+
+/// Records completion of an area design, new area, or area refinement session and persists `.stitch.json`.
+#[allow(dead_code)]
+pub fn record_area_completed(
+    project: &mut LoadedProject,
+    existing_area_id: Option<&str>,
+    fallback_title: &str,
+    reported_file: Option<&str>,
+    summary: Option<&str>,
+    preserve_finalized: bool,
+) -> anyhow::Result<DesignArea> {
+    let mode = if preserve_finalized {
+        AreaSaveMode::Refined
+    } else {
+        AreaSaveMode::Completed
+    };
+    record_area_saved(
+        project,
+        existing_area_id,
+        fallback_title,
+        reported_file,
+        summary,
+        mode,
+    )
 }
 
 /// Updates an area's status (e.g. `Drafted` <-> `Finalized`) and persists `.stitch.json`.
@@ -918,6 +1016,149 @@ mod tests {
         touch_project_document(&mut p, "README.md").expect("touch readme");
         assert_ne!(p.metadata.updated_at, "2020-01-01T00:00:00Z");
         assert_eq!(p.metadata.areas[0].updated_at, prev_area_ts);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn legacy_metadata_without_ground_rules_status_falls_back_to_bool() {
+        let completed_json = r#"{
+            "version": 1,
+            "name": "Legacy",
+            "slug": "legacy",
+            "initialContext": "",
+            "groundRulesCompleted": true,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+            "areas": []
+        }"#;
+        let completed: DesignProjectMetadata =
+            serde_json::from_str(completed_json).expect("deserialize completed");
+        assert_eq!(
+            completed.effective_ground_rules_status(),
+            GroundRulesStatus::Completed
+        );
+
+        let pending_json = completed_json.replace("true", "false");
+        let pending: DesignProjectMetadata =
+            serde_json::from_str(&pending_json).expect("deserialize pending");
+        assert_eq!(
+            pending.effective_ground_rules_status(),
+            GroundRulesStatus::Pending
+        );
+    }
+
+    #[test]
+    fn active_status_round_trips_and_saves_correctly() {
+        let area_json = serde_json::to_string(&AreaStatus::Active).expect("serialize area");
+        assert_eq!(area_json, "\"active\"");
+        assert_eq!(
+            serde_json::from_str::<AreaStatus>(&area_json).expect("deserialize area"),
+            AreaStatus::Active
+        );
+
+        let gr_json =
+            serde_json::to_string(&GroundRulesStatus::Active).expect("serialize ground rules");
+        assert_eq!(gr_json, "\"active\"");
+        assert_eq!(
+            serde_json::from_str::<GroundRulesStatus>(&gr_json).expect("deserialize gr"),
+            GroundRulesStatus::Active
+        );
+
+        let base = temp_dir("active-save");
+        let mut p = create_project(&base, "Active Demo", "ctx").expect("project");
+        assert_eq!(
+            p.metadata.effective_ground_rules_status(),
+            GroundRulesStatus::Pending
+        );
+
+        std::fs::write(p.dir.join("README.md"), "# Active Demo").expect("readme");
+        std::fs::write(p.dir.join("01-api.md"), "# API").expect("api");
+        reconcile_ground_rules_with_status(
+            &mut p,
+            &[ReportedArea {
+                id: Some("api".to_string()),
+                title: "API".to_string(),
+                file: "01-api.md".to_string(),
+                summary: "Public API".to_string(),
+            }],
+            GroundRulesStatus::Active,
+        )
+        .expect("reconcile active");
+        assert_eq!(
+            p.metadata.effective_ground_rules_status(),
+            GroundRulesStatus::Active
+        );
+        assert!(!p.metadata.ground_rules_completed);
+
+        // Pause existing Planned area -> Active
+        let paused = record_area_saved(
+            &mut p,
+            Some("api"),
+            "API",
+            Some("01-api.md"),
+            Some("Partial API notes"),
+            AreaSaveMode::PausedActive,
+        )
+        .expect("pause api");
+        assert_eq!(paused.status, AreaStatus::Active);
+
+        // Targeted refine preserves Active status
+        let refined_active = record_area_saved(
+            &mut p,
+            Some("api"),
+            "API",
+            Some("01-api.md"),
+            None,
+            AreaSaveMode::Refined,
+        )
+        .expect("refine active");
+        assert_eq!(refined_active.status, AreaStatus::Active);
+
+        // Reconciling Ground Rules to Completed preserves Active area status
+        reconcile_ground_rules_with_status(
+            &mut p,
+            &[ReportedArea {
+                id: Some("api".to_string()),
+                title: "API".to_string(),
+                file: "01-api.md".to_string(),
+                summary: "Public API".to_string(),
+            }],
+            GroundRulesStatus::Completed,
+        )
+        .expect("complete gr");
+        assert_eq!(
+            p.metadata.effective_ground_rules_status(),
+            GroundRulesStatus::Completed
+        );
+        assert!(p.metadata.ground_rules_completed);
+        assert_eq!(p.metadata.areas[0].status, AreaStatus::Active);
+
+        // Completing resumed area advances Active -> Drafted
+        let completed_area = record_area_saved(
+            &mut p,
+            Some("api"),
+            "API",
+            Some("01-api.md"),
+            Some("Full API"),
+            AreaSaveMode::Completed,
+        )
+        .expect("complete api");
+        assert_eq!(completed_area.status, AreaStatus::Drafted);
+
+        // New area paused early -> inserted with Active status
+        std::fs::write(p.dir.join("02-events.md"), "# Events").expect("events");
+        let new_paused = record_area_saved(
+            &mut p,
+            None,
+            "Events",
+            Some("02-events.md"),
+            Some("Early event notes"),
+            AreaSaveMode::PausedActive,
+        )
+        .expect("pause new area");
+        assert_eq!(new_paused.status, AreaStatus::Active);
+        assert_eq!(p.metadata.areas.len(), 2);
 
         let _ = std::fs::remove_dir_all(&base);
     }

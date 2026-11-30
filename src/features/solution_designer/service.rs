@@ -7,8 +7,8 @@ use serde::Deserialize;
 use tokio::sync::{Mutex, mpsc, watch};
 
 use crate::features::solution_designer::prompts::{
-    LineSelection, build_area_design_prompt, build_ground_rules_prompt, build_new_area_prompt,
-    build_standalone_refinement_prompt,
+    AreaDesignMode, LineSelection, build_area_design_prompt, build_ground_rules_prompt,
+    build_new_area_prompt, build_standalone_refinement_prompt,
 };
 use crate::features::solution_designer::storage::{DesignArea, LoadedProject, ReportedArea};
 use crate::features::story_elaborator::service::merge_usage;
@@ -24,12 +24,13 @@ pub enum DesignSessionKind {
     GroundRules {
         project_name: String,
         initial_context: String,
+        is_resume: bool,
     },
     AreaDesign {
         project: LoadedProject,
         area: DesignArea,
         extra_context: String,
-        is_redesign: bool,
+        mode: AreaDesignMode,
     },
     NewArea {
         project: LoadedProject,
@@ -66,6 +67,7 @@ pub enum DesignMessage {
         file: Option<String>,
         summary: Option<String>,
         areas: Vec<ReportedArea>,
+        is_partial: bool,
     },
 }
 
@@ -80,6 +82,7 @@ pub enum DesignStreamEvent {
         file: Option<String>,
         summary: Option<String>,
         areas: Vec<ReportedArea>,
+        is_partial: bool,
     },
     TurnCompleted {
         received_question: bool,
@@ -108,6 +111,8 @@ struct RawDesignMessage {
     summary: Option<String>,
     #[serde(default)]
     areas: Vec<ReportedArea>,
+    #[serde(default)]
+    partial: bool,
 }
 
 /// Parses a single JSONL object emitted by the Solution Designer agent.
@@ -139,7 +144,8 @@ pub fn parse_design_jsonl_line(line: &str) -> Option<DesignMessage> {
                 suggested_answers,
             })
         }
-        "complete" | "done" => {
+        "paused" | "complete" | "done" => {
+            let is_partial = raw.kind.trim() == "paused" || raw.partial;
             let file = raw
                 .file
                 .map(|f| f.trim().to_string())
@@ -153,6 +159,7 @@ pub fn parse_design_jsonl_line(line: &str) -> Option<DesignMessage> {
                 file,
                 summary,
                 areas: raw.areas,
+                is_partial,
             })
         }
         _ => None,
@@ -270,18 +277,24 @@ impl SolutionDesignerService {
                 DesignSessionKind::GroundRules {
                     project_name,
                     initial_context,
-                } => build_ground_rules_prompt(project_name, initial_context, custom_general),
+                    is_resume,
+                } => build_ground_rules_prompt(
+                    project_name,
+                    initial_context,
+                    custom_general,
+                    *is_resume,
+                ),
                 DesignSessionKind::AreaDesign {
                     project,
                     area,
                     extra_context,
-                    is_redesign,
+                    mode,
                 } => build_area_design_prompt(
                     project,
                     area,
                     extra_context,
                     custom_general,
-                    *is_redesign,
+                    *mode,
                 ),
                 DesignSessionKind::NewArea {
                     project,
@@ -450,12 +463,14 @@ async fn run_turn(
                             file,
                             summary,
                             areas,
+                            is_partial,
                         } => {
                             received_complete = true;
                             let _ = tx.send(DesignStreamEvent::Complete {
                                 file,
                                 summary,
                                 areas,
+                                is_partial,
                             });
                         }
                     }
@@ -513,6 +528,7 @@ mod tests {
                     file: "01-api.md".to_string(),
                     summary: "Public API".to_string(),
                 }],
+                is_partial: false,
             })
         );
 
@@ -523,6 +539,45 @@ mod tests {
                 file: Some("01-api.md".to_string()),
                 summary: Some("Defined REST + gRPC contracts".to_string()),
                 areas: Vec::new(),
+                is_partial: false,
+            })
+        );
+
+        let paused_area = r#"{"type": "paused", "file": "01-api.md", "summary": "Saved active draft"}"#;
+        assert_eq!(
+            parse_design_jsonl_line(paused_area),
+            Some(DesignMessage::Complete {
+                file: Some("01-api.md".to_string()),
+                summary: Some("Saved active draft".to_string()),
+                areas: Vec::new(),
+                is_partial: true,
+            })
+        );
+
+        let paused_gr = r#"{"type": "paused", "file": "README.md", "summary": "Paused GR", "areas": [{"title": "API", "file": "01-api.md"}]}"#;
+        assert_eq!(
+            parse_design_jsonl_line(paused_gr),
+            Some(DesignMessage::Complete {
+                file: Some("README.md".to_string()),
+                summary: Some("Paused GR".to_string()),
+                areas: vec![ReportedArea {
+                    id: None,
+                    title: "API".to_string(),
+                    file: "01-api.md".to_string(),
+                    summary: String::new(),
+                }],
+                is_partial: true,
+            })
+        );
+
+        let partial_complete = r#"{"type": "complete", "partial": true, "file": "01-api.md", "summary": "Partial"}"#;
+        assert_eq!(
+            parse_design_jsonl_line(partial_complete),
+            Some(DesignMessage::Complete {
+                file: Some("01-api.md".to_string()),
+                summary: Some("Partial".to_string()),
+                areas: Vec::new(),
+                is_partial: true,
             })
         );
 
