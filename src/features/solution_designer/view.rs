@@ -5,7 +5,9 @@ use std::time::Duration;
 use chrono::{DateTime, Local};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    Editor, EditorState, Input, InputEvent, InputState, Textarea, TextareaState,
+};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
@@ -16,12 +18,13 @@ use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, Entity, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
     ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, hsla,
-    prelude::FluentBuilder as _, px,
+    prelude::FluentBuilder as _, px, relative,
 };
 use tokio::sync::mpsc;
 
 use crate::app_state::{ActiveView, AppState};
 use crate::features::settings::SettingsTab;
+use crate::features::solution_designer::prompts::build_live_refinement_prompt;
 use crate::features::solution_designer::service::{
     DesignSessionKind, DesignStartRequest, DesignStreamEvent, SolutionDesignerService,
 };
@@ -29,7 +32,7 @@ use crate::features::solution_designer::storage::{
     AreaStatus, DesignArea, LoadedProject, README_FILE_NAME, create_project, list_projects,
     load_project, next_area_filename, open_directory_in_os, read_project_file,
     reconcile_ground_rules_areas, record_area_completed, sanitize_relative_md_file,
-    set_area_status,
+    set_area_status, touch_project_document, write_project_file,
 };
 use crate::infrastructure::copilot::CopilotService;
 use crate::infrastructure::notifications::NotificationService;
@@ -43,6 +46,23 @@ use crate::ui::components::{
 };
 
 const TOOL_NAME: &str = "Solution Designer";
+const AUTOSAVE_DEBOUNCE_MS: u64 = 650;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum DocViewMode {
+    #[default]
+    Rendered,
+    Code,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum AutosaveState {
+    #[default]
+    Idle,
+    Saving,
+    Saved,
+    Error,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ViewScreen {
@@ -149,10 +169,16 @@ pub struct SolutionDesignerView {
     new_area_context_input: Entity<TextareaState>,
     area_extra_context_input: Entity<TextareaState>,
 
-    // Document viewing & refinement
+    // Document viewing, editing & refinement
+    doc_view_mode: DocViewMode,
     doc_markdown: String,
+    doc_last_saved: String,
+    doc_editor: Entity<EditorState>,
     doc_version: usize,
     doc_load_error: Option<String>,
+    autosave_state: AutosaveState,
+    autosave_generation: u64,
+    last_agent_doc_snapshot: Option<String>,
     is_refining: bool,
     refinement_input: Entity<TextareaState>,
     copied: bool,
@@ -217,6 +243,13 @@ impl SolutionDesignerView {
             TextareaState::new(window, cx).placeholder(
                 "Describe what to revise or expand (e.g., 'Add a failover diagram' or 'Clarify tenant isolation')...",
             )
+        });
+        let doc_editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .auto_close(false)
+                .soft_wrap(true)
+                .searchable(true)
+                .placeholder("Write Markdown here...")
         });
 
         let model_dropdown = cx.new(|cx| {
@@ -295,6 +328,11 @@ impl SolutionDesignerView {
                 cx.notify();
             }
         });
+        let doc_editor_sub = cx.subscribe(&doc_editor, |this, _, event, cx| match event {
+            InputEvent::Change => this.handle_doc_editor_change(cx),
+            InputEvent::Blur => this.handle_doc_editor_blur(cx),
+            _ => {}
+        });
 
         let mut view = Self {
             app_state,
@@ -317,9 +355,15 @@ impl SolutionDesignerView {
             new_area_title_input,
             new_area_context_input,
             area_extra_context_input,
+            doc_view_mode: DocViewMode::Rendered,
             doc_markdown: String::new(),
+            doc_last_saved: String::new(),
+            doc_editor,
             doc_version: 0,
             doc_load_error: None,
+            autosave_state: AutosaveState::Idle,
+            autosave_generation: 0,
+            last_agent_doc_snapshot: None,
             is_refining: false,
             refinement_input,
             copied: false,
@@ -348,6 +392,7 @@ impl SolutionDesignerView {
                 area_extra_sub,
                 reply_sub,
                 refine_sub,
+                doc_editor_sub,
             ],
         };
 
@@ -479,9 +524,16 @@ impl SolutionDesignerView {
                 self.active_project = Some(project.clone());
                 self.screen = ViewScreen::Workspace;
                 self.selected_target = SelectedTarget::Readme;
+                self.doc_view_mode = DocViewMode::Rendered;
                 self.just_completed_ground_rules = false;
                 self.doc_markdown.clear();
+                self.doc_last_saved.clear();
                 self.doc_load_error = None;
+                self.autosave_state = AutosaveState::Idle;
+                self.autosave_generation = self.autosave_generation.wrapping_add(1);
+                self.last_agent_doc_snapshot = None;
+                self.doc_editor
+                    .update(cx, |editor, cx| editor.set_value("", window, cx));
                 self.refresh_projects(window, cx);
                 self.start_ground_rules_session(&project, window, cx);
             }
@@ -498,12 +550,16 @@ impl SolutionDesignerView {
         self.active_project = Some(reloaded);
         self.screen = ViewScreen::Workspace;
         self.selected_target = SelectedTarget::Readme;
+        self.doc_view_mode = DocViewMode::Rendered;
         self.stage = WorkspaceStage::Viewing;
         self.active_session = None;
         self.just_completed_ground_rules = false;
         self.is_refining = false;
         self.validation_error = None;
         self.status_notice = None;
+        self.autosave_state = AutosaveState::Idle;
+        self.autosave_generation = self.autosave_generation.wrapping_add(1);
+        self.last_agent_doc_snapshot = None;
         self.feed.clear();
         self.current_suggestions.clear();
         self.cumulative_usage = None;
@@ -512,11 +568,11 @@ impl SolutionDesignerView {
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.refinement_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        self.load_selected_document(cx);
+        self.load_selected_document(window, cx);
         cx.notify();
     }
 
-    fn reload_active_project_from_disk(&mut self, cx: &mut Context<Self>) {
+    fn reload_active_project_from_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.active_project.as_ref() else {
             return;
         };
@@ -524,7 +580,7 @@ impl SolutionDesignerView {
             Ok(reloaded) => {
                 self.active_project = Some(reloaded);
                 self.validation_error = None;
-                self.load_selected_document(cx);
+                self.load_selected_document(window, cx);
             }
             Err(err) => {
                 self.validation_error = Some(format!("Failed to reload project: {err}"));
@@ -533,14 +589,8 @@ impl SolutionDesignerView {
         cx.notify();
     }
 
-    fn load_selected_document(&mut self, cx: &mut Context<Self>) {
-        let Some(project) = self.active_project.as_ref() else {
-            self.doc_markdown.clear();
-            self.doc_load_error = None;
-            return;
-        };
-
-        let rel_file = match &self.selected_target {
+    fn selected_document_file(&self, project: &LoadedProject) -> Option<String> {
+        match &self.selected_target {
             SelectedTarget::Readme => Some(README_FILE_NAME.to_string()),
             SelectedTarget::Area(area_id) => project
                 .metadata
@@ -549,27 +599,184 @@ impl SolutionDesignerView {
                 .find(|a| a.id == *area_id)
                 .map(|a| a.file.clone()),
             SelectedTarget::NewAreaForm => None,
+        }
+    }
+
+    fn has_unsaved_doc_changes(&self) -> bool {
+        self.doc_markdown != self.doc_last_saved
+    }
+
+    fn load_selected_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.autosave_generation = self.autosave_generation.wrapping_add(1);
+        self.autosave_state = AutosaveState::Idle;
+
+        let Some(project) = self.active_project.as_ref() else {
+            self.doc_markdown.clear();
+            self.doc_last_saved.clear();
+            self.doc_load_error = None;
+            self.doc_editor
+                .update(cx, |editor, cx| editor.set_value("", window, cx));
+            return;
         };
 
-        let Some(file) = rel_file else {
+        let Some(file) = self.selected_document_file(project) else {
             self.doc_markdown.clear();
+            self.doc_last_saved.clear();
             self.doc_load_error = None;
             self.doc_version = self.doc_version.wrapping_add(1);
+            self.doc_editor
+                .update(cx, |editor, cx| editor.set_value("", window, cx));
             cx.notify();
             return;
         };
 
         match read_project_file(&project.dir, &file) {
             Ok(content) => {
-                self.doc_markdown = content;
+                self.doc_markdown = content.clone();
+                self.doc_last_saved = content.clone();
                 self.doc_load_error = None;
+                self.doc_editor
+                    .update(cx, |editor, cx| editor.set_value(content, window, cx));
             }
             Err(err) => {
                 self.doc_markdown.clear();
+                self.doc_last_saved.clear();
                 self.doc_load_error = Some(err.to_string());
+                self.doc_editor
+                    .update(cx, |editor, cx| editor.set_value("", window, cx));
             }
         }
         self.doc_version = self.doc_version.wrapping_add(1);
+        cx.notify();
+    }
+
+    fn handle_doc_editor_change(&mut self, cx: &mut Context<Self>) {
+        if self.stage != WorkspaceStage::Viewing
+            || matches!(self.selected_target, SelectedTarget::NewAreaForm)
+            || self.active_project.is_none()
+        {
+            return;
+        }
+
+        let next = self.doc_editor.read(cx).value().to_string();
+        if next == self.doc_markdown {
+            return;
+        }
+
+        self.doc_markdown = next;
+        self.autosave_generation = self.autosave_generation.wrapping_add(1);
+
+        if self.doc_markdown == self.doc_last_saved {
+            self.autosave_state = if self.autosave_state == AutosaveState::Idle {
+                AutosaveState::Idle
+            } else {
+                AutosaveState::Saved
+            };
+            cx.notify();
+            return;
+        }
+
+        self.autosave_state = AutosaveState::Saving;
+        let autosave_gen = self.autosave_generation;
+        let view = cx.entity();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(AUTOSAVE_DEBOUNCE_MS))
+                .await;
+            view.update(cx, |this, cx| {
+                if this.autosave_generation == autosave_gen {
+                    let _ = this.flush_pending_autosave(cx);
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn handle_doc_editor_blur(&mut self, cx: &mut Context<Self>) {
+        if self.stage == WorkspaceStage::Viewing && self.has_unsaved_doc_changes() {
+            let _ = self.flush_pending_autosave(cx);
+        }
+    }
+
+    fn flush_pending_autosave(&mut self, cx: &mut Context<Self>) -> anyhow::Result<bool> {
+        self.autosave_generation = self.autosave_generation.wrapping_add(1);
+        let Some((project_dir, file)) = self
+            .active_project
+            .as_ref()
+            .and_then(|p| self.selected_document_file(p).map(|f| (p.dir.clone(), f)))
+        else {
+            return Ok(false);
+        };
+
+        if !self.has_unsaved_doc_changes() && self.autosave_state != AutosaveState::Error {
+            if self.autosave_state == AutosaveState::Saving {
+                self.autosave_state = AutosaveState::Saved;
+                cx.notify();
+            }
+            return Ok(false);
+        }
+
+        match write_project_file(&project_dir, &file, &self.doc_markdown) {
+            Ok(()) => {
+                self.doc_last_saved = self.doc_markdown.clone();
+                self.doc_load_error = None;
+                self.doc_version = self.doc_version.wrapping_add(1);
+                self.autosave_state = AutosaveState::Saved;
+                if self
+                    .validation_error
+                    .as_deref()
+                    .is_some_and(|e| e.starts_with("Failed to autosave "))
+                {
+                    self.validation_error = None;
+                }
+                if let Some(project) = self.active_project.as_mut()
+                    && let Err(err) = touch_project_document(project, &file)
+                {
+                    eprintln!(
+                        "Warning: failed to update .stitch.json timestamp for {file}: {err}"
+                    );
+                }
+                cx.notify();
+                Ok(true)
+            }
+            Err(err) => {
+                self.autosave_state = AutosaveState::Error;
+                self.validation_error = Some(format!("Failed to autosave {file}: {err}"));
+                cx.notify();
+                Err(err)
+            }
+        }
+    }
+
+    fn set_doc_view_mode(
+        &mut self,
+        mode: DocViewMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.doc_view_mode == mode {
+            return;
+        }
+        match mode {
+            DocViewMode::Rendered => {
+                let _ = self.flush_pending_autosave(cx);
+                self.doc_version = self.doc_version.wrapping_add(1);
+                self.doc_view_mode = DocViewMode::Rendered;
+            }
+            DocViewMode::Code => {
+                let needs_sync =
+                    self.doc_editor.read(cx).value().as_ref() != self.doc_markdown.as_str();
+                if needs_sync {
+                    let current = self.doc_markdown.clone();
+                    self.doc_editor
+                        .update(cx, |editor, cx| editor.set_value(current, window, cx));
+                }
+                self.doc_view_mode = DocViewMode::Code;
+                self.doc_editor
+                    .update(cx, |editor, cx| editor.focus(window, cx));
+            }
+        }
         cx.notify();
     }
 
@@ -607,11 +814,19 @@ impl SolutionDesignerView {
 
     fn return_to_landing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.guard_if_interviewing(window, cx, |this, window, cx| {
+            let _ = this.flush_pending_autosave(cx);
             this.stop_active_session_only(cx);
             this.screen = ViewScreen::Landing;
             this.active_project = None;
+            this.doc_view_mode = DocViewMode::Rendered;
             this.doc_markdown.clear();
+            this.doc_last_saved.clear();
             this.doc_load_error = None;
+            this.autosave_state = AutosaveState::Idle;
+            this.autosave_generation = this.autosave_generation.wrapping_add(1);
+            this.last_agent_doc_snapshot = None;
+            this.doc_editor
+                .update(cx, |editor, cx| editor.set_value("", window, cx));
             this.is_refining = false;
             this.validation_error = None;
             this.status_notice = None;
@@ -630,6 +845,7 @@ impl SolutionDesignerView {
             return;
         }
         self.guard_if_interviewing(window, cx, move |this, window, cx| {
+            let _ = this.flush_pending_autosave(cx);
             if this.active_session.is_some() {
                 this.stop_active_session_only(cx);
             }
@@ -639,6 +855,7 @@ impl SolutionDesignerView {
             this.validation_error = None;
             this.status_notice = None;
             this.copied = false;
+            this.last_agent_doc_snapshot = None;
             this.area_extra_context_input
                 .update(cx, |input, cx| input.set_value("", window, cx));
             this.refinement_input
@@ -649,7 +866,7 @@ impl SolutionDesignerView {
                 this.new_area_context_input
                     .update(cx, |input, cx| input.set_value("", window, cx));
             }
-            this.load_selected_document(cx);
+            this.load_selected_document(window, cx);
         });
     }
 
@@ -659,6 +876,9 @@ impl SolutionDesignerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.flush_pending_autosave(cx).is_err() {
+            return;
+        }
         let settings = self.app_state.read(cx).settings.clone();
         let req = DesignStartRequest {
             project_dir: project.dir.clone(),
@@ -681,6 +901,9 @@ impl SolutionDesignerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.flush_pending_autosave(cx).is_err() {
+            return;
+        }
         let Some(project) = self.active_project.clone() else {
             return;
         };
@@ -703,6 +926,9 @@ impl SolutionDesignerView {
     }
 
     fn start_new_area_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.flush_pending_autosave(cx).is_err() {
+            return;
+        }
         let Some(project) = self.active_project.clone() else {
             return;
         };
@@ -768,6 +994,7 @@ impl SolutionDesignerView {
         self.stage = WorkspaceStage::Interviewing;
         self.is_generating = true;
         self.is_waiting_for_user = false;
+        self.last_agent_doc_snapshot = None;
         self.last_retry_turn = Some(RetryableTurn::Start(req.clone()));
         self.session_run_id = self.session_run_id.wrapping_add(1);
         let run_id = self.session_run_id;
@@ -835,6 +1062,9 @@ impl SolutionDesignerView {
         if instructions.is_empty() {
             return;
         }
+        if self.flush_pending_autosave(cx).is_err() {
+            return;
+        }
         let Some(project) = self.active_project.clone() else {
             return;
         };
@@ -862,19 +1092,28 @@ impl SolutionDesignerView {
             });
             self.push_chat_item(ChatSender::User, instructions.clone(), cx);
             self.stage = WorkspaceStage::Interviewing;
-            let target_file = match &self.selected_target {
-                SelectedTarget::Readme => README_FILE_NAME.to_string(),
-                SelectedTarget::Area(id) => project
-                    .metadata
-                    .areas
-                    .iter()
-                    .find(|a| a.id == *id)
-                    .map(|a| a.file.clone())
-                    .unwrap_or_else(|| README_FILE_NAME.to_string()),
-                SelectedTarget::NewAreaForm => README_FILE_NAME.to_string(),
+            let target_file = self
+                .selected_document_file(&project)
+                .unwrap_or_else(|| README_FILE_NAME.to_string());
+            let disk_content = read_project_file(&project.dir, &target_file).ok();
+            if let Some(ref fresh) = disk_content
+                && *fresh != self.doc_markdown
+            {
+                self.doc_markdown = fresh.clone();
+                self.doc_last_saved = fresh.clone();
+                self.doc_editor
+                    .update(cx, |editor, cx| editor.set_value(fresh.clone(), window, cx));
+                self.doc_version = self.doc_version.wrapping_add(1);
+            }
+            let edited_since_last_turn = match (&self.last_agent_doc_snapshot, &disk_content) {
+                (Some(prev), Some(curr)) => prev != curr,
+                _ => true,
             };
-            let prompt = format!(
-                "Refine `{target_file}` according to these instructions (ask clarifying questions one at a time only if genuinely ambiguous, otherwise edit `{target_file}` on disk and emit a \"complete\" JSONL message):\n{instructions}"
+            let prompt = build_live_refinement_prompt(
+                &target_file,
+                &instructions,
+                disk_content.as_deref(),
+                edited_since_last_turn,
             );
             self.dispatch_answer_turn(prompt, window, cx);
         } else {
@@ -1225,7 +1464,8 @@ impl SolutionDesignerView {
         self.pending_turn_rollback = None;
         self.current_suggestions.clear();
         self.set_task(None, cx);
-        self.load_selected_document(cx);
+        self.load_selected_document(window, cx);
+        self.last_agent_doc_snapshot = Some(self.doc_markdown.clone());
         self.refresh_projects(window, cx);
 
         NotificationService::show_if_unfocused(
@@ -1306,7 +1546,7 @@ impl SolutionDesignerView {
             self.current_suggestions.clear();
             self.validation_error = None;
             self.last_retry_turn = None;
-            self.load_selected_document(cx);
+            self.load_selected_document(window, cx);
             self.status_notice = Some("Turn cancelled.".to_string());
             cx.notify();
         }
@@ -1315,6 +1555,7 @@ impl SolutionDesignerView {
     fn stop_active_session_only(&mut self, cx: &mut Context<Self>) {
         self.session_run_id = self.session_run_id.wrapping_add(1);
         self.pending_turn_rollback = None;
+        self.last_agent_doc_snapshot = None;
         let service = Arc::clone(&self.service);
         crate::infrastructure::runtime::runtime().spawn(async move {
             service.stop().await;
@@ -1334,7 +1575,7 @@ impl SolutionDesignerView {
         self.status_notice = Some("Design session cancelled.".to_string());
         self.reply_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        self.load_selected_document(cx);
+        self.load_selected_document(window, cx);
         cx.notify();
     }
 
@@ -1885,8 +2126,8 @@ impl SolutionDesignerView {
                                     .xsmall()
                                     .icon(Icon::new(LucideIcon::RefreshCw).xsmall())
                                     .label("Reload")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reload_active_project_from_disk(cx);
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reload_active_project_from_disk(window, cx);
                                     })),
                             ),
                     ),
@@ -2656,8 +2897,8 @@ impl SolutionDesignerView {
                                     .small()
                                     .icon(Icon::new(LucideIcon::RefreshCw).small())
                                     .label("Reload from Disk")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reload_active_project_from_disk(cx);
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reload_active_project_from_disk(window, cx);
                                     })),
                             ),
                     )
@@ -2755,8 +2996,8 @@ impl SolutionDesignerView {
                                         .small()
                                         .icon(Icon::new(LucideIcon::RefreshCw).small())
                                         .label("Reload from Disk")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.reload_active_project_from_disk(cx);
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.reload_active_project_from_disk(window, cx);
                                         })),
                                 )
                                 .child(
@@ -2807,8 +3048,8 @@ impl SolutionDesignerView {
                                     .small()
                                     .icon(Icon::new(LucideIcon::RefreshCw).small())
                                     .label("Reload from Disk")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reload_active_project_from_disk(cx);
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reload_active_project_from_disk(window, cx);
                                     })),
                             )
                             .child(
@@ -2869,6 +3110,93 @@ impl SolutionDesignerView {
             .into_any_element()
     }
 
+    fn render_autosave_badge(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let green = hsla(152.0 / 360.0, 0.76, 0.40, 1.0);
+        let red = hsla(0.0, 0.78, 0.55, 1.0);
+
+        match self.autosave_state {
+            AutosaveState::Idle => {
+                if self.doc_view_mode != DocViewMode::Code {
+                    return None;
+                }
+                Some(
+                    h_flex()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py_0p5()
+                        .rounded(theme.radius)
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.secondary)
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.muted_foreground)
+                        .child(Icon::new(LucideIcon::Check).xsmall())
+                        .child("Saved")
+                        .into_any_element(),
+                )
+            }
+            AutosaveState::Saving => Some(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(theme.radius)
+                    .border_1()
+                    .border_color(theme.primary.opacity(0.4))
+                    .bg(theme.primary.opacity(0.1))
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.primary)
+                    .child(Spinner::new().xsmall().color(theme.primary))
+                    .child("Saving...")
+                    .into_any_element(),
+            ),
+            AutosaveState::Saved => Some(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(theme.radius)
+                    .border_1()
+                    .border_color(green.opacity(0.4))
+                    .bg(green.opacity(0.1))
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(green)
+                    .child(Icon::new(LucideIcon::Check).xsmall())
+                    .child("Saved")
+                    .into_any_element(),
+            ),
+            AutosaveState::Error => Some(
+                h_flex()
+                    .id("sd-autosave-retry")
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(theme.radius)
+                    .border_1()
+                    .border_color(red.opacity(0.45))
+                    .bg(red.opacity(0.1))
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(red)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(red.opacity(0.16)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let _ = this.flush_pending_autosave(cx);
+                    }))
+                    .child(Icon::new(LucideIcon::CircleAlert).xsmall())
+                    .child("Save failed — Retry")
+                    .into_any_element(),
+            ),
+        }
+    }
+
     fn render_doc_header(
         &self,
         title: &str,
@@ -2877,6 +3205,8 @@ impl SolutionDesignerView {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let autosave_badge = self.render_autosave_badge(theme, cx);
+
         h_flex()
             .items_center()
             .justify_between()
@@ -2911,30 +3241,118 @@ impl SolutionDesignerView {
                             .child(file.to_string()),
                     ),
             )
-            .when(has_doc, |row| {
-                row.child(
-                    Button::new("sd-copy-doc")
-                        .small()
-                        .icon(
-                            Icon::new(if self.copied {
-                                LucideIcon::Check
-                            } else {
-                                LucideIcon::Copy
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .when_some(autosave_badge, |row, badge| row.child(badge))
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .p_0p5()
+                            .gap_0p5()
+                            .rounded(theme.radius)
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.background)
+                            .child({
+                                let btn = Button::new("sd-doc-mode-rendered")
+                                    .xsmall()
+                                    .icon(Icon::new(LucideIcon::Eye).xsmall())
+                                    .label("Rendered")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.set_doc_view_mode(DocViewMode::Rendered, window, cx);
+                                    }));
+                                if self.doc_view_mode == DocViewMode::Rendered {
+                                    btn.primary()
+                                } else {
+                                    btn.ghost()
+                                }
                             })
-                            .small(),
+                            .child({
+                                let btn = Button::new("sd-doc-mode-code")
+                                    .xsmall()
+                                    .icon(Icon::new(LucideIcon::FileCode).xsmall())
+                                    .label("Code")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.set_doc_view_mode(DocViewMode::Code, window, cx);
+                                    }));
+                                if self.doc_view_mode == DocViewMode::Code {
+                                    btn.primary()
+                                } else {
+                                    btn.ghost()
+                                }
+                            }),
+                    )
+                    .when(has_doc, |row| {
+                        row.child(
+                            Button::new("sd-copy-doc")
+                                .small()
+                                .icon(
+                                    Icon::new(if self.copied {
+                                        LucideIcon::Check
+                                    } else {
+                                        LucideIcon::Copy
+                                    })
+                                    .small(),
+                                )
+                                .label(if self.copied { "Copied!" } else { "Copy" })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.copy_doc(cx);
+                                })),
                         )
-                        .label(if self.copied { "Copied!" } else { "Copy" })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.copy_doc(cx);
-                        })),
-                )
-            })
+                    }),
+            )
     }
 
     fn render_doc_body(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let red = hsla(0.0, 0.78, 0.55, 1.0);
         let view_for_dismiss = cx.entity();
         let view_for_notice = cx.entity();
+
+        if self.doc_view_mode == DocViewMode::Code {
+            return v_flex()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .p_6()
+                .gap_4()
+                .when_some(self.status_notice.clone(), |col, note| {
+                    col.child(render_notice_banner(
+                        "sd-view-dismiss-notice",
+                        note,
+                        move |_, cx| {
+                            view_for_notice.update(cx, |this, cx| {
+                                this.status_notice = None;
+                                cx.notify();
+                            });
+                        },
+                        cx,
+                    ))
+                })
+                .when_some(self.validation_error.clone(), |col, err| {
+                    col.child(render_active_error_banner(
+                        "sd-dismiss-view-error",
+                        err,
+                        move |_, cx| {
+                            view_for_dismiss.update(cx, |this, cx| {
+                                this.validation_error = None;
+                                cx.notify();
+                            });
+                        },
+                        cx,
+                    ))
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .child(Editor::new(&self.doc_editor).h(relative(1.0)).w_full()),
+                )
+                .into_any_element();
+        }
 
         div()
             .flex_1()

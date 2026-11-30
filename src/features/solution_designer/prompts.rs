@@ -44,6 +44,7 @@ const SHARED_WORKSPACE_AND_FORMAT_RULES: &str = r##"## Context & Interview Mecha
 ## Workspace & File Rules
 - Your working directory is the project's documentation folder. Use your file tools to read and write Markdown files directly in this directory.
 - **NEVER create, edit, or delete `.stitch.json`** — Stitch manages `.stitch.json` automatically from your completion message.
+- The user may edit Markdown files directly between turns. Always reload/read the current version of a target file from disk before asking questions or making edits, and preserve the user's manual edits unless asked to change them.
 - Progress updates: call `report_intent` (e.g., `report_intent(intent: "Writing 01-system-architecture.md...")`); do not emit status updates as plain text.
 
 ## Output Format
@@ -297,7 +298,7 @@ Name: {project_name}
 {SHARED_WORKSPACE_AND_FORMAT_RULES}
 
 ## Refinement Process
-1. Read `{README_FILE_NAME}` and `{target_file}` from disk (plus relevant sibling docs if context is needed).
+1. First, reload and read the current version of `{target_file}` and `{README_FILE_NAME}` directly from disk (the user may have edited them manually; treat the on-disk content as authoritative and preserve manual edits unless the refinement instructions ask to change them), plus relevant sibling docs if context is needed.
 2. Ask clarifying questions one at a time **only** if the refinement instructions introduce genuine ambiguity; otherwise apply the changes directly to `{target_file}`.
 3. {readme_rule}
 4. Only **after** the updated file(s) are saved on disk, emit the `"complete"` JSONL object.
@@ -308,6 +309,43 @@ Choose one of these JSONL schemas:
 - Complete (emit only after writing `{target_file}`):
   {complete_schema}"##,
         project_name = project.metadata.name,
+    )
+}
+
+const MAX_INLINE_DOC_BYTES: usize = 64 * 1024;
+
+/// Builds a refinement prompt for a live in-memory Copilot session, instructing it to reload the
+/// current document from disk and embedding the latest content when the user edited it since the
+/// agent's last turn.
+pub fn build_live_refinement_prompt(
+    target_file: &str,
+    instructions: &str,
+    current_content: Option<&str>,
+    edited_since_last_turn: bool,
+) -> String {
+    let edited_notice = if edited_since_last_turn {
+        format!(
+            "IMPORTANT: `{target_file}` has been edited on disk since your last turn. Do NOT rely on earlier versions of `{target_file}` from conversation history.\n\n"
+        )
+    } else {
+        String::new()
+    };
+
+    let inline_doc = if edited_since_last_turn {
+        match current_content {
+            Some(doc) if !doc.is_empty() && doc.len() <= MAX_INLINE_DOC_BYTES => {
+                format!("\n<current_document file=\"{target_file}\">\n{doc}\n</current_document>\n")
+            }
+            _ => String::new(),
+        }
+    } else {
+        String::new()
+    };
+
+    format!(
+        r##"{edited_notice}First, reload/read the current version of `{target_file}` from disk using your file tools before asking clarifying questions or applying edits. Preserve any manual edits the user made unless the refinement instructions below ask to change them.{inline_doc}
+Refine `{target_file}` according to these instructions (ask clarifying questions one at a time only if genuinely ambiguous, otherwise edit `{target_file}` on disk and emit a "complete" JSONL message):
+{instructions}"##
     )
 }
 
@@ -381,5 +419,39 @@ mod tests {
         );
         assert!(ref_p.contains("01-event-ingestion.md"));
         assert!(ref_p.contains("Add dead-letter queue retry policy"));
+    }
+
+    #[test]
+    fn live_refinement_prompt_instructs_reload_and_embeds_changed_doc() {
+        let unchanged = build_live_refinement_prompt(
+            "01-event-ingestion.md",
+            "Clarify batching",
+            Some("# Event Ingestion\nOld"),
+            false,
+        );
+        assert!(unchanged.contains("reload/read the current version of `01-event-ingestion.md` from disk"));
+        assert!(!unchanged.contains("IMPORTANT:"));
+        assert!(!unchanged.contains("<current_document"));
+
+        let changed_small = build_live_refinement_prompt(
+            "01-event-ingestion.md",
+            "Clarify batching",
+            Some("# Event Ingestion\nUser edited section"),
+            true,
+        );
+        assert!(changed_small.contains("IMPORTANT: `01-event-ingestion.md` has been edited on disk"));
+        assert!(changed_small.contains("<current_document file=\"01-event-ingestion.md\">"));
+        assert!(changed_small.contains("User edited section"));
+
+        let oversized = "a".repeat(MAX_INLINE_DOC_BYTES + 1);
+        let changed_large = build_live_refinement_prompt(
+            "01-event-ingestion.md",
+            "Clarify batching",
+            Some(&oversized),
+            true,
+        );
+        assert!(changed_large.contains("IMPORTANT: `01-event-ingestion.md` has been edited on disk"));
+        assert!(changed_large.contains("reload/read the current version of `01-event-ingestion.md` from disk"));
+        assert!(!changed_large.contains("<current_document"));
     }
 }

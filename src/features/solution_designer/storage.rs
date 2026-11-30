@@ -306,10 +306,14 @@ pub fn load_project(project_dir: &Path) -> anyhow::Result<LoadedProject> {
     })
 }
 
-/// Reads a single relative markdown file from `project_dir`, rejecting traversal or `.stitch.json`.
-pub fn read_project_file(project_dir: &Path, relative_file: &str) -> anyhow::Result<String> {
+/// Validates that `relative_file` is a single normal relative filename (never `.stitch.json` or traversal)
+/// and returns its resolved path inside `project_dir`.
+fn resolve_project_file_path(project_dir: &Path, relative_file: &str) -> anyhow::Result<PathBuf> {
     let trimmed = relative_file.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case(METADATA_FILE_NAME) {
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case(METADATA_FILE_NAME)
+        || trimmed.eq_ignore_ascii_case(".stitch.json.tmp")
+    {
         anyhow::bail!("Invalid project document filename: {relative_file}");
     }
 
@@ -322,9 +326,43 @@ pub fn read_project_file(project_dir: &Path, relative_file: &str) -> anyhow::Res
         anyhow::bail!("Nested or traversal paths are not allowed: {relative_file}");
     }
 
-    let full_path = project_dir.join(file_name);
+    Ok(project_dir.join(file_name))
+}
+
+/// Reads a single relative markdown file from `project_dir`, rejecting traversal or `.stitch.json`.
+pub fn read_project_file(project_dir: &Path, relative_file: &str) -> anyhow::Result<String> {
+    let full_path = resolve_project_file_path(project_dir, relative_file)?;
     std::fs::read_to_string(&full_path)
         .with_context(|| format!("Failed to read {}", full_path.display()))
+}
+
+/// Atomically writes a single relative markdown file inside `project_dir`, rejecting traversal or `.stitch.json`.
+pub fn write_project_file(
+    project_dir: &Path,
+    relative_file: &str,
+    content: &str,
+) -> anyhow::Result<()> {
+    let full_path = resolve_project_file_path(project_dir, relative_file)?;
+    let file_name = full_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("Invalid project document filename")?;
+    std::fs::create_dir_all(project_dir).with_context(|| {
+        format!(
+            "Failed to ensure project directory {}",
+            project_dir.display()
+        )
+    })?;
+
+    // Hidden non-.md temp file ensures `reconcile_ground_rules_areas` never treats it as a design area.
+    let tmp_path = project_dir.join(format!(".{file_name}.tmp"));
+    std::fs::write(&tmp_path, content)
+        .with_context(|| format!("Failed to write temporary {}", tmp_path.display()))?;
+    if let Err(err) = std::fs::rename(&tmp_path, &full_path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err).with_context(|| format!("Failed to persist {}", full_path.display()));
+    }
+    Ok(())
 }
 
 fn extract_heading_or_stem(path: &Path, fallback_stem: &str) -> String {
@@ -592,6 +630,26 @@ pub fn set_area_status(
     Ok(())
 }
 
+/// Updates `updated_at` on the matching area (preserving its status) and project metadata,
+/// then persists `.stitch.json`.
+pub fn touch_project_document(
+    project: &mut LoadedProject,
+    relative_file: &str,
+) -> anyhow::Result<()> {
+    let now = now_rfc3339();
+    if let Some(area) = project
+        .metadata
+        .areas
+        .iter_mut()
+        .find(|a| a.file.eq_ignore_ascii_case(relative_file))
+    {
+        area.updated_at = now.clone();
+    }
+    project.metadata.updated_at = now;
+    save_project_metadata(project)?;
+    Ok(())
+}
+
 /// Opens a directory in the OS file manager (Finder / Explorer / xdg-open).
 pub fn open_directory_in_os(dir: &Path) -> anyhow::Result<()> {
     if !dir.is_dir() {
@@ -802,6 +860,64 @@ mod tests {
         )
         .expect("redesign");
         assert_eq!(redesigned.status, AreaStatus::Drafted);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn write_project_file_writes_atomically_and_rejects_traversal_and_metadata() {
+        let base = temp_dir("write");
+        let p = create_project(&base, "Demo", "ctx").expect("project");
+
+        write_project_file(&p.dir, "README.md", "# Initial").expect("write readme");
+        assert_eq!(
+            read_project_file(&p.dir, "README.md").expect("read readme"),
+            "# Initial"
+        );
+        assert!(!p.dir.join(".README.md.tmp").exists());
+
+        write_project_file(&p.dir, "01-api.md", "# API\n\nUpdated").expect("write area");
+        assert_eq!(
+            read_project_file(&p.dir, "01-api.md").expect("read area"),
+            "# API\n\nUpdated"
+        );
+        assert!(!p.dir.join(".01-api.md.tmp").exists());
+
+        assert!(write_project_file(&p.dir, ".stitch.json", "{}").is_err());
+        assert!(write_project_file(&p.dir, ".stitch.json.tmp", "{}").is_err());
+        assert!(write_project_file(&p.dir, "../escape.md", "bad").is_err());
+        assert!(write_project_file(&p.dir, "sub/nested.md", "bad").is_err());
+        assert!(write_project_file(&p.dir, "", "bad").is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn touch_project_document_updates_area_and_project_timestamps() {
+        let base = temp_dir("touch");
+        let mut p = create_project(&base, "Touch Demo", "ctx").expect("project");
+        p.metadata.updated_at = "2020-01-01T00:00:00Z".to_string();
+        p.metadata.areas.push(DesignArea {
+            id: "api".to_string(),
+            title: "API".to_string(),
+            file: "01-api.md".to_string(),
+            summary: "Public API".to_string(),
+            status: AreaStatus::Planned,
+            created_at: "2020-01-01T00:00:00Z".to_string(),
+            updated_at: "2020-01-01T00:00:00Z".to_string(),
+        });
+        save_project_metadata(&p).expect("save");
+
+        touch_project_document(&mut p, "01-api.md").expect("touch area");
+        assert_ne!(p.metadata.areas[0].updated_at, "2020-01-01T00:00:00Z");
+        assert_ne!(p.metadata.updated_at, "2020-01-01T00:00:00Z");
+        assert_eq!(p.metadata.areas[0].status, AreaStatus::Planned);
+
+        let prev_area_ts = p.metadata.areas[0].updated_at.clone();
+        p.metadata.updated_at = "2020-01-01T00:00:00Z".to_string();
+        touch_project_document(&mut p, "README.md").expect("touch readme");
+        assert_ne!(p.metadata.updated_at, "2020-01-01T00:00:00Z");
+        assert_eq!(p.metadata.areas[0].updated_at, prev_area_ts);
 
         let _ = std::fs::remove_dir_all(&base);
     }
