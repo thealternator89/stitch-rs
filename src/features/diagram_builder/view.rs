@@ -37,8 +37,8 @@ use crate::infrastructure::runtime::{runtime, spawn_tokio};
 use crate::types::{AppSettings, CopilotUsage};
 use crate::ui::components::{
     ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState, display_repo_name,
-    normalize_default_model, open_reset_confirm_modal, open_timeout_modal, render_context_pill,
-    render_tool_reset_button,
+    new_chat_input_state, normalize_default_model, open_reset_confirm_modal, open_timeout_modal,
+    render_chat_input, render_context_pill, render_tool_reset_button, should_submit_chat_input,
 };
 
 const TOOL_NAME: &str = "Diagram Builder";
@@ -120,7 +120,7 @@ pub struct DiagramBuilderView {
     // Chat & status feed (one-sided)
     feed: Vec<FeedItem>,
     feed_scroll_handle: ScrollHandle,
-    change_input: Entity<InputState>,
+    change_input: Entity<TextareaState>,
 
     // Async turn tracking
     is_generating: bool,
@@ -167,7 +167,7 @@ impl DiagramBuilderView {
             InputState::new(window, cx).placeholder("/path/to/local/project (optional)")
         });
         let change_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Describe a change and press Enter...")
+            new_chat_input_state("Describe a change and press Enter...", window, cx)
         });
 
         let model_dropdown = cx.new(|cx| {
@@ -220,10 +220,10 @@ impl DiagramBuilderView {
         });
 
         let change_sub = cx.subscribe_in(&change_input, window, |this, _, event, window, cx| {
-            match event {
-                InputEvent::PressEnter { .. } => this.submit_change_input(window, cx),
-                InputEvent::Change => cx.notify(),
-                _ => {}
+            if should_submit_chat_input(event) {
+                this.submit_change_input(window, cx);
+            } else if matches!(event, InputEvent::Change) {
+                cx.notify();
             }
         });
 
@@ -1964,19 +1964,14 @@ impl DiagramBuilderView {
             )
             .child(
                 h_flex()
-                    .items_center()
+                    .items_end()
                     .gap_2()
                     .px_4()
                     .py_3()
                     .border_t_1()
                     .border_color(theme.border)
                     .bg(theme.sidebar)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&self.change_input).disabled(self.is_generating)),
-                    )
+                    .child(render_chat_input(&self.change_input, self.is_generating))
                     .child(if self.is_generating {
                         Button::new("diagram-cancel-turn")
                             .danger()

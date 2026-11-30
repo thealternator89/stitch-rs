@@ -15,6 +15,7 @@ use gpui_kit::{
 use crate::app_state::AppState;
 use crate::branding::AppAssets;
 use crate::ui::WorkspaceShell;
+use crate::ui::components::bind_chat_input_keys;
 
 actions!(stitch, [Quit]);
 
@@ -23,6 +24,7 @@ fn main() {
         .with_assets(AppAssets)
         .run(|cx| {
             gpui_kit::init(cx);
+            bind_chat_input_keys(cx);
             branding::set_app_dock_icon();
 
             cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);

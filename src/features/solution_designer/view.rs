@@ -37,8 +37,9 @@ use crate::infrastructure::runtime::spawn_tokio;
 use crate::types::{AppSettings, CopilotUsage};
 use crate::ui::components::{
     MarkdownView, ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState,
-    normalize_default_model, open_reset_confirm_modal, open_timeout_modal,
-    render_active_error_banner, render_tool_reset_button,
+    new_chat_input_state, normalize_default_model, open_reset_confirm_modal, open_timeout_modal,
+    render_active_error_banner, render_chat_input, render_tool_reset_button,
+    should_submit_chat_input,
 };
 
 const TOOL_NAME: &str = "Solution Designer";
@@ -155,7 +156,7 @@ pub struct SolutionDesignerView {
     next_feed_uid: usize,
     feed_scroll_handle: ScrollHandle,
     current_suggestions: Vec<String>,
-    reply_input: Entity<InputState>,
+    reply_input: Entity<TextareaState>,
     cumulative_usage: Option<CopilotUsage>,
     active_db_session_id: Option<i64>,
     last_retry_turn: Option<RetryableTurn>,
@@ -199,8 +200,7 @@ impl SolutionDesignerView {
             )
         });
         let reply_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Type your answer (or 'proceed') and press Enter...")
+            new_chat_input_state("Type your answer (or 'proceed') and press Enter...", window, cx)
         });
         let refinement_input = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder(
@@ -273,10 +273,10 @@ impl SolutionDesignerView {
             }
         });
         let reply_sub = cx.subscribe_in(&reply_input, window, |this, _, event, window, cx| {
-            match event {
-                InputEvent::PressEnter { .. } => this.submit_reply_input(window, cx),
-                InputEvent::Change => cx.notify(),
-                _ => {}
+            if should_submit_chat_input(event) {
+                this.submit_reply_input(window, cx);
+            } else if matches!(event, InputEvent::Change) {
+                cx.notify();
             }
         });
         let refine_sub = cx.subscribe(&refinement_input, |_, _, event, cx| {
@@ -2283,14 +2283,9 @@ impl SolutionDesignerView {
                     )
                     .child(
                         h_flex()
-                            .items_center()
+                            .items_end()
                             .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&self.reply_input).disabled(!can_reply)),
-                            )
+                            .child(render_chat_input(&self.reply_input, !can_reply))
                             .child(
                                 Button::new("sd-proceed")
                                     .small()

@@ -35,8 +35,9 @@ use crate::types::{AppSettings, CopilotUsage, TicketData};
 use crate::ui::components::{
     AutocompleteEvent, AutocompleteInput, AutocompleteOption, DirectIdMode, MarkdownView,
     ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState, display_repo_name,
-    normalize_default_model, open_reset_confirm_modal, open_timeout_modal,
-    render_active_error_banner, render_context_pill, render_tool_reset_button,
+    new_chat_input_state, normalize_default_model, open_reset_confirm_modal, open_timeout_modal,
+    render_active_error_banner, render_chat_input, render_context_pill, render_tool_reset_button,
+    should_submit_chat_input,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,7 +101,7 @@ pub struct StoryElaboratorView {
     next_feed_uid: usize,
     feed_scroll_handle: ScrollHandle,
     current_suggestions: Vec<String>,
-    reply_input: Entity<InputState>,
+    reply_input: Entity<TextareaState>,
     plan_markdown: String,
     plan_file_path: Option<String>,
     plan_version: usize,
@@ -158,7 +159,7 @@ impl StoryElaboratorView {
             )
         });
         let reply_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Type your answer and press Enter...")
+            new_chat_input_state("Type your answer and press Enter...", window, cx)
         });
         let refinement_input = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder(
@@ -226,14 +227,10 @@ impl StoryElaboratorView {
         });
 
         let reply_sub = cx.subscribe_in(&reply_input, window, |this, _, event, window, cx| {
-            match event {
-                InputEvent::PressEnter { .. } => {
-                    this.submit_reply_input(window, cx);
-                }
-                InputEvent::Change => {
-                    cx.notify();
-                }
-                _ => {}
+            if should_submit_chat_input(event) {
+                this.submit_reply_input(window, cx);
+            } else if matches!(event, InputEvent::Change) {
+                cx.notify();
             }
         });
 
@@ -2210,14 +2207,9 @@ impl StoryElaboratorView {
                     )
                     .child(
                         h_flex()
-                            .items_center()
+                            .items_end()
                             .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&self.reply_input).disabled(!can_reply)),
-                            )
+                            .child(render_chat_input(&self.reply_input, !can_reply))
                             .child(
                                 Button::new("elab-send-answer")
                                     .primary()

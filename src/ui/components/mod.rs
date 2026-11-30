@@ -1,5 +1,6 @@
 pub mod auth_modal;
 pub mod autocomplete_input;
+pub mod chat_input;
 pub mod markdown_view;
 pub mod model_dropdown;
 pub mod session_context;
@@ -10,6 +11,9 @@ pub mod usage_toast;
 
 pub use autocomplete_input::{
     AutocompleteEvent, AutocompleteInput, AutocompleteOption, DirectIdMode,
+};
+pub use chat_input::{
+    bind_chat_input_keys, new_chat_input_state, render_chat_input, should_submit_chat_input,
 };
 pub use markdown_view::MarkdownView;
 #[allow(unused_imports)]
