@@ -81,12 +81,17 @@ pub struct DesignProjectMetadata {
     pub name: String,
     pub slug: String,
     pub initial_context: String,
+    pub summary: String,
     pub ground_rules_completed: bool,
     #[serde(default)]
     pub ground_rules_status: Option<GroundRulesStatus>,
     pub created_at: String,
     pub updated_at: String,
     pub areas: Vec<DesignArea>,
+}
+
+fn normalize_single_line(input: &str) -> String {
+    input.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 impl DesignProjectMetadata {
@@ -104,6 +109,21 @@ impl DesignProjectMetadata {
         self.ground_rules_status = Some(status);
         self.ground_rules_completed = status == GroundRulesStatus::Completed;
     }
+
+    /// Returns a single-line summary for the project list view, preferring the
+    /// agent-generated `summary` and falling back to normalized `initial_context`.
+    pub fn list_summary(&self) -> Option<String> {
+        let summary = normalize_single_line(&self.summary);
+        if !summary.is_empty() {
+            return Some(summary);
+        }
+        let fallback = normalize_single_line(&self.initial_context);
+        if !fallback.is_empty() {
+            Some(fallback)
+        } else {
+            None
+        }
+    }
 }
 
 impl Default for DesignProjectMetadata {
@@ -114,6 +134,7 @@ impl Default for DesignProjectMetadata {
             name: String::new(),
             slug: String::new(),
             initial_context: String::new(),
+            summary: String::new(),
             ground_rules_completed: false,
             ground_rules_status: None,
             created_at: now.clone(),
@@ -263,6 +284,7 @@ pub fn create_project(
             name: trimmed_name.to_string(),
             slug,
             initial_context: initial_context.trim().to_string(),
+            summary: String::new(),
             ground_rules_completed: false,
             ground_rules_status: Some(GroundRulesStatus::Pending),
             created_at: now.clone(),
@@ -440,7 +462,7 @@ pub fn reconcile_ground_rules_areas(
     project: &mut LoadedProject,
     reported: &[ReportedArea],
 ) -> anyhow::Result<()> {
-    reconcile_ground_rules_with_status(project, reported, GroundRulesStatus::Completed)
+    reconcile_ground_rules_with_status(project, reported, None, GroundRulesStatus::Completed)
 }
 
 /// Reconciles `project.metadata.areas` after a Ground Rules (or README refinement) session,
@@ -448,6 +470,7 @@ pub fn reconcile_ground_rules_areas(
 pub fn reconcile_ground_rules_with_status(
     project: &mut LoadedProject,
     reported: &[ReportedArea],
+    project_summary: Option<&str>,
     status: GroundRulesStatus,
 ) -> anyhow::Result<()> {
     let now = now_rfc3339();
@@ -579,6 +602,13 @@ pub fn reconcile_ground_rules_with_status(
                 updated_at: now.clone(),
             });
         }
+    }
+
+    if let Some(normalized) = project_summary
+        .map(normalize_single_line)
+        .filter(|s| !s.is_empty())
+    {
+        project.metadata.summary = normalized;
     }
 
     project.metadata.set_ground_rules_status(status);
@@ -1082,6 +1112,7 @@ mod tests {
                 file: "01-api.md".to_string(),
                 summary: "Public API".to_string(),
             }],
+            None,
             GroundRulesStatus::Active,
         )
         .expect("reconcile active");
@@ -1124,6 +1155,7 @@ mod tests {
                 file: "01-api.md".to_string(),
                 summary: "Public API".to_string(),
             }],
+            None,
             GroundRulesStatus::Completed,
         )
         .expect("complete gr");
@@ -1159,6 +1191,96 @@ mod tests {
         .expect("pause new area");
         assert_eq!(new_paused.status, AreaStatus::Active);
         assert_eq!(p.metadata.areas.len(), 2);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn project_summary_deserializes_with_default_and_list_summary_falls_back() {
+        let legacy_json = r#"{
+            "version": 1,
+            "name": "Legacy",
+            "slug": "legacy",
+            "initialContext": "  Build a\n   multi-line   billing engine  ",
+            "groundRulesCompleted": true,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+            "areas": []
+        }"#;
+        let mut meta: DesignProjectMetadata =
+            serde_json::from_str(legacy_json).expect("deserialize legacy");
+        assert_eq!(meta.summary, "");
+        assert_eq!(
+            meta.list_summary().as_deref(),
+            Some("Build a multi-line billing engine")
+        );
+
+        meta.summary = "  Real-time\n  usage metering & invoicing platform.  ".to_string();
+        assert_eq!(
+            meta.list_summary().as_deref(),
+            Some("Real-time usage metering & invoicing platform.")
+        );
+
+        meta.summary = " \n\t ".to_string();
+        meta.initial_context = "   \n ".to_string();
+        assert_eq!(meta.list_summary(), None);
+    }
+
+    #[test]
+    fn reconcile_ground_rules_persists_updates_and_preserves_project_summary() {
+        let base = temp_dir("project-summary");
+        let mut p = create_project(&base, "Billing", "Raw initial prompt").expect("project");
+        std::fs::write(p.dir.join("README.md"), "# Billing").expect("readme");
+
+        reconcile_ground_rules_with_status(
+            &mut p,
+            &[],
+            Some("Multi-tenant\n  billing and invoicing platform."),
+            GroundRulesStatus::Completed,
+        )
+        .expect("reconcile with summary");
+        assert_eq!(
+            p.metadata.summary,
+            "Multi-tenant billing and invoicing platform."
+        );
+        let reloaded = load_project(&p.dir).expect("reload");
+        assert_eq!(
+            reloaded.metadata.summary,
+            "Multi-tenant billing and invoicing platform."
+        );
+
+        // Passing None or blank preserves the existing summary.
+        reconcile_ground_rules_with_status(&mut p, &[], None, GroundRulesStatus::Completed)
+            .expect("reconcile None");
+        assert_eq!(
+            p.metadata.summary,
+            "Multi-tenant billing and invoicing platform."
+        );
+
+        reconcile_ground_rules_with_status(
+            &mut p,
+            &[],
+            Some(" \n\t "),
+            GroundRulesStatus::Completed,
+        )
+        .expect("reconcile blank");
+        assert_eq!(
+            p.metadata.summary,
+            "Multi-tenant billing and invoicing platform."
+        );
+
+        // Passing a new non-empty summary updates it.
+        reconcile_ground_rules_with_status(
+            &mut p,
+            &[],
+            Some("Updated billing and ledger reconciliation platform."),
+            GroundRulesStatus::Completed,
+        )
+        .expect("reconcile updated");
+        assert_eq!(
+            p.metadata.summary,
+            "Updated billing and ledger reconciliation platform."
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }

@@ -66,6 +66,7 @@ pub enum DesignMessage {
     Complete {
         file: Option<String>,
         summary: Option<String>,
+        project_summary: Option<String>,
         areas: Vec<ReportedArea>,
         is_partial: bool,
     },
@@ -81,6 +82,7 @@ pub enum DesignStreamEvent {
     Complete {
         file: Option<String>,
         summary: Option<String>,
+        project_summary: Option<String>,
         areas: Vec<ReportedArea>,
         is_partial: bool,
     },
@@ -109,6 +111,8 @@ struct RawDesignMessage {
     file: Option<String>,
     #[serde(default)]
     summary: Option<String>,
+    #[serde(default, alias = "project_summary")]
+    project_summary: Option<String>,
     #[serde(default)]
     areas: Vec<ReportedArea>,
     #[serde(default)]
@@ -155,9 +159,14 @@ pub fn parse_design_jsonl_line(line: &str) -> Option<DesignMessage> {
                 .or_else(|| (!raw.text.trim().is_empty()).then_some(raw.text))
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
+            let project_summary = raw
+                .project_summary
+                .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|s| !s.is_empty());
             Some(DesignMessage::Complete {
                 file,
                 summary,
+                project_summary,
                 areas: raw.areas,
                 is_partial,
             })
@@ -462,6 +471,7 @@ async fn run_turn(
                         DesignMessage::Complete {
                             file,
                             summary,
+                            project_summary,
                             areas,
                             is_partial,
                         } => {
@@ -469,6 +479,7 @@ async fn run_turn(
                             let _ = tx.send(DesignStreamEvent::Complete {
                                 file,
                                 summary,
+                                project_summary,
                                 areas,
                                 is_partial,
                             });
@@ -516,12 +527,13 @@ mod tests {
             })
         );
 
-        let gr = r#"{"type": "complete", "summary": "Scaffolded 2 areas", "areas": [{"id": "api", "title": "API", "file": "01-api.md", "summary": "Public API"}]}"#;
+        let gr = r#"{"type": "complete", "summary": "Scaffolded 2 areas", "projectSummary": "Event-driven API platform", "areas": [{"id": "api", "title": "API", "file": "01-api.md", "summary": "Public API"}]}"#;
         assert_eq!(
             parse_design_jsonl_line(gr),
             Some(DesignMessage::Complete {
                 file: None,
                 summary: Some("Scaffolded 2 areas".to_string()),
+                project_summary: Some("Event-driven API platform".to_string()),
                 areas: vec![ReportedArea {
                     id: Some("api".to_string()),
                     title: "API".to_string(),
@@ -538,6 +550,7 @@ mod tests {
             Some(DesignMessage::Complete {
                 file: Some("01-api.md".to_string()),
                 summary: Some("Defined REST + gRPC contracts".to_string()),
+                project_summary: None,
                 areas: Vec::new(),
                 is_partial: false,
             })
@@ -549,17 +562,19 @@ mod tests {
             Some(DesignMessage::Complete {
                 file: Some("01-api.md".to_string()),
                 summary: Some("Saved active draft".to_string()),
+                project_summary: None,
                 areas: Vec::new(),
                 is_partial: true,
             })
         );
 
-        let paused_gr = r#"{"type": "paused", "file": "README.md", "summary": "Paused GR", "areas": [{"title": "API", "file": "01-api.md"}]}"#;
+        let paused_gr = r#"{"type": "paused", "file": "README.md", "summary": "Paused GR", "project_summary": "  Multi-line\n  billing   platform  ", "areas": [{"title": "API", "file": "01-api.md"}]}"#;
         assert_eq!(
             parse_design_jsonl_line(paused_gr),
             Some(DesignMessage::Complete {
                 file: Some("README.md".to_string()),
                 summary: Some("Paused GR".to_string()),
+                project_summary: Some("Multi-line billing platform".to_string()),
                 areas: vec![ReportedArea {
                     id: None,
                     title: "API".to_string(),
@@ -570,12 +585,13 @@ mod tests {
             })
         );
 
-        let partial_complete = r#"{"type": "complete", "partial": true, "file": "01-api.md", "summary": "Partial"}"#;
+        let partial_complete = r#"{"type": "complete", "partial": true, "file": "01-api.md", "summary": "Partial", "projectSummary": "   \n  "}"#;
         assert_eq!(
             parse_design_jsonl_line(partial_complete),
             Some(DesignMessage::Complete {
                 file: Some("01-api.md".to_string()),
                 summary: Some("Partial".to_string()),
+                project_summary: None,
                 areas: Vec::new(),
                 is_partial: true,
             })

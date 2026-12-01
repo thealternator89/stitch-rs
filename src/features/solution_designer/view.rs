@@ -1544,12 +1544,14 @@ impl SolutionDesignerView {
                         DesignStreamEvent::Complete {
                             file,
                             summary,
+                            project_summary,
                             areas,
                             is_partial,
                         } => {
                             this.handle_session_complete(
                                 file,
                                 summary,
+                                project_summary,
                                 areas,
                                 is_partial,
                                 window,
@@ -1720,6 +1722,7 @@ impl SolutionDesignerView {
         &mut self,
         file: Option<String>,
         summary: Option<String>,
+        project_summary: Option<String>,
         areas: Vec<crate::features::solution_designer::storage::ReportedArea>,
         is_partial: bool,
         window: &mut Window,
@@ -1740,9 +1743,12 @@ impl SolutionDesignerView {
                 } else {
                     GroundRulesStatus::Completed
                 };
-                if let Err(err) =
-                    reconcile_ground_rules_with_status(&mut project, &areas, target_status)
-                {
+                if let Err(err) = reconcile_ground_rules_with_status(
+                    &mut project,
+                    &areas,
+                    project_summary.as_deref(),
+                    target_status,
+                ) {
                     self.validation_error = Some(format!("Failed to update .stitch.json: {err}"));
                 }
                 self.selected_target = SelectedTarget::Readme;
@@ -1754,20 +1760,27 @@ impl SolutionDesignerView {
                     if let Err(err) = reconcile_ground_rules_with_status(
                         &mut project,
                         &areas,
+                        project_summary.as_deref(),
                         GroundRulesStatus::Active,
                     ) {
                         self.validation_error =
                             Some(format!("Failed to update .stitch.json: {err}"));
                     }
-                } else if !areas.is_empty() || current_status != GroundRulesStatus::Completed {
+                } else if !areas.is_empty()
+                    || project_summary.is_some()
+                    || current_status != GroundRulesStatus::Completed
+                {
                     let next_status = if current_status == GroundRulesStatus::Active {
                         GroundRulesStatus::Active
                     } else {
                         GroundRulesStatus::Completed
                     };
-                    if let Err(err) =
-                        reconcile_ground_rules_with_status(&mut project, &areas, next_status)
-                    {
+                    if let Err(err) = reconcile_ground_rules_with_status(
+                        &mut project,
+                        &areas,
+                        project_summary.as_deref(),
+                        next_status,
+                    ) {
                         self.validation_error =
                             Some(format!("Failed to update .stitch.json: {err}"));
                     }
@@ -1946,7 +1959,7 @@ impl SolutionDesignerView {
             return;
         };
         if let Err(err) =
-            reconcile_ground_rules_with_status(project, &[], GroundRulesStatus::Completed)
+            reconcile_ground_rules_with_status(project, &[], None, GroundRulesStatus::Completed)
         {
             self.validation_error = Some(err.to_string());
         } else {
@@ -2518,13 +2531,13 @@ impl SolutionDesignerView {
                                             .child(project.metadata.name.clone()),
                                     ),
                             )
-                            .when(!project.metadata.initial_context.trim().is_empty(), |col| {
+                            .when_some(project.metadata.list_summary(), |col, summary| {
                                 col.child(
                                     div()
                                         .text_xs()
                                         .text_color(theme.muted_foreground)
                                         .truncate()
-                                        .child(project.metadata.initial_context.clone()),
+                                        .child(summary),
                                 )
                             }),
                     )

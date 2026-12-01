@@ -172,15 +172,16 @@ Name: {project_name}
 - Once the ground rules and area list are agreed, use your file tools to write:
   - `{README_FILE_NAME}` containing Project Overview, Goals & Non-Goals, Ground Rules & Shared Principles, and a Section Index linking to each area `.md` file.
   - An initial stub `.md` file for every planned area (using numbered kebab-case filenames like `01-system-architecture.md`, `02-data-model.md`, etc.), each with `# <Area Title>`, a short scope summary, and a bulleted list of key topics & questions to resolve in its dedicated session.
+- In your `"complete"` JSONL object (and `"paused"`, if enough project context has been established), include a concise `"projectSummary"` field: 1 short plain-text sentence (~10–25 words, no Markdown) summarizing the core goal/purpose of the project for display in Stitch's project list view.
 - Only **after** `{README_FILE_NAME}` and all area stub files are written to disk, emit the `"complete"` JSONL object.
 
 Choose one of these JSONL schemas:
 - Question (one per turn, then stop to wait for the answer; `suggestedAnswers` is optional):
   `{{"type": "question", "text": "Based on your context, I recommend splitting this into 4 design areas: 1) System Architecture & Boundaries, 2) Core Data & State Model, 3) External Integrations, and 4) Operations & Reliability. Should we keep this breakdown or adjust any areas?", "suggestedAnswers": ["(Recommended) Keep these 4 areas", "Merge Integrations into System Architecture", "Add a Security & Access area"]}}`
 - Paused (emit only if the user asked to pause/save early, after writing `{README_FILE_NAME}`):
-  `{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "areas": []}}`
+  `{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "projectSummary": "Multi-tenant billing platform for real-time usage metering, invoicing, and payment reconciliation.", "areas": []}}`
 - Complete (emit only after writing `{README_FILE_NAME}` and stub `.md` files):
-  `{{"type": "complete", "summary": "Established ground rules and 4 initial design areas.", "areas": [{{"id": "system-architecture", "title": "System Architecture", "file": "01-system-architecture.md", "summary": "High-level components, boundaries, and responsibilities"}}]}}`"##
+  `{{"type": "complete", "summary": "Established ground rules and 4 initial design areas.", "projectSummary": "Multi-tenant billing platform for real-time usage metering, invoicing, and payment reconciliation.", "areas": [{{"id": "system-architecture", "title": "System Architecture", "file": "01-system-architecture.md", "summary": "High-level components, boundaries, and responsibilities"}}]}}`"##
     )
 }
 
@@ -356,7 +357,7 @@ pub fn build_standalone_refinement_prompt(
     let selection_block = target_selection_block(target_file, selected_lines);
 
     let readme_rule = if is_readme {
-        "If the refinement adds new design areas, also create initial stub `.md` files for them and include the full updated `areas` array in your `\"complete\"` message. Do not modify existing drafted/finalized area `.md` files.".to_string()
+        "If the refinement adds new design areas, also create initial stub `.md` files for them and include the full updated `areas` array in your `\"complete\"` message. Include an updated concise plain-text `\"projectSummary\"` (1 short sentence, ~10–25 words, no Markdown) in `\"complete\"` if the project's core goals changed or no summary exists yet. Do not modify existing drafted/finalized area `.md` files.".to_string()
     } else {
         format!(
             "Modify only `{target_file}` (and optionally update `{README_FILE_NAME}`'s index/summary if needed). **Never modify sibling area `.md` files**; note any cross-cutting impacts inside `{target_file}`."
@@ -365,7 +366,7 @@ pub fn build_standalone_refinement_prompt(
 
     let paused_schema = if is_readme {
         format!(
-            r#"`{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "areas": []}}`"#
+            r#"`{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "projectSummary": "Concise 1-sentence plain-text summary of the project's core goal (if established/updated).", "areas": []}}`"#
         )
     } else {
         format!(
@@ -375,7 +376,7 @@ pub fn build_standalone_refinement_prompt(
 
     let complete_schema = if is_readme {
         format!(
-            r#"`{{"type": "complete", "file": "{README_FILE_NAME}", "summary": "Updated ground rules.", "areas": [{{"id": "...", "title": "...", "file": "01-....md", "summary": "..."}}]}}`"#
+            r#"`{{"type": "complete", "file": "{README_FILE_NAME}", "summary": "Updated ground rules.", "projectSummary": "Concise 1-sentence plain-text summary of the project's core goal (if updated or missing).", "areas": [{{"id": "...", "title": "...", "file": "01-....md", "summary": "..."}}]}}`"#
         )
     } else {
         format!(
@@ -383,11 +384,23 @@ pub fn build_standalone_refinement_prompt(
         )
     };
 
+    let project_summary_line = if is_readme {
+        let current = project.metadata.summary.trim();
+        let display = if current.is_empty() {
+            "None yet"
+        } else {
+            current
+        };
+        format!("\nCurrent Summary: {display}")
+    } else {
+        String::new()
+    };
+
     format!(
         r##"Refine the existing solution design document `{target_file}` ({target_title}) for **{project_name}** according to the user's instructions.
 {custom_block}
 <project>
-Name: {project_name}
+Name: {project_name}{project_summary_line}
 </project>
 
 <existing_project_areas>
@@ -451,10 +464,15 @@ pub fn build_live_refinement_prompt(
     };
 
     let selection_block = target_selection_block(target_file, selected_lines);
+    let readme_summary_note = if target_file.eq_ignore_ascii_case(README_FILE_NAME) {
+        " If the project's core goals changed (or no project summary was set yet), also include an updated concise 1-sentence plain-text `\"projectSummary\"` (~10–25 words, no Markdown) in your `\"complete\"` JSONL message."
+    } else {
+        ""
+    };
 
     format!(
         r##"{edited_notice}First, reload/read the current version of `{target_file}` from disk using your file tools before asking clarifying questions or applying edits. Preserve any manual edits the user made unless the refinement instructions below ask to change them.{inline_doc}{selection_block}
-Refine `{target_file}` according to these instructions (ask clarifying questions one at a time only if genuinely ambiguous, otherwise edit `{target_file}` on disk and emit a "complete" JSONL message):
+Refine `{target_file}` according to these instructions (ask clarifying questions one at a time only if genuinely ambiguous, otherwise edit `{target_file}` on disk and emit a "complete" JSONL message):{readme_summary_note}
 {instructions}"##
     )
 }
@@ -475,19 +493,19 @@ pub fn build_pause_and_save_prompt(
         PauseSaveTarget::GroundRules => (
             README_FILE_NAME.to_string(),
             format!(
-                "- Write/update `{README_FILE_NAME}` with the project overview, goals/non-goals, ground rules, and any tentative design areas discussed so far.\n- Only create initial area stub `.md` files if the area breakdown was already agreed; otherwise leave stub creation for when the Ground Rules interview resumes.\n- Include any created/agreed areas in `areas`, or `\"areas\": []` if the area list is not yet finalized."
+                "- Write/update `{README_FILE_NAME}` with the project overview, goals/non-goals, ground rules, and any tentative design areas discussed so far.\n- Only create initial area stub `.md` files if the area breakdown was already agreed; otherwise leave stub creation for when the Ground Rules interview resumes.\n- Include any created/agreed areas in `areas`, or `\"areas\": []` if the area list is not yet finalized.\n- Include `\"projectSummary\"` (1 short plain-text sentence, ~10–25 words, no Markdown) summarizing the project's core goal based on what has been discussed so far, or omit it if not yet established."
             ),
             format!(
-                r#"`{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "areas": []}}`"#
+                r#"`{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "projectSummary": "Concise 1-sentence plain-text summary of the project's core goal (if established).", "areas": []}}`"#
             ),
         ),
         PauseSaveTarget::ReadmeRefine => (
             README_FILE_NAME.to_string(),
             format!(
-                "- Update `{README_FILE_NAME}` with the refinement progress and decisions agreed so far.\n- Do not modify existing drafted/finalized area `.md` files.\n- Include `\"areas\": []` (or the updated area list if new areas were already created)."
+                "- Update `{README_FILE_NAME}` with the refinement progress and decisions agreed so far.\n- Do not modify existing drafted/finalized area `.md` files.\n- Include `\"areas\": []` (or the updated area list if new areas were already created).\n- Include an updated `\"projectSummary\"` (1 short plain-text sentence, ~10–25 words, no Markdown) if the project's core goals changed; otherwise omit it."
             ),
             format!(
-                r#"`{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "areas": []}}`"#
+                r#"`{{"type": "paused", "file": "{README_FILE_NAME}", "summary": "Saved active ground rules draft with remaining topics.", "projectSummary": "Concise 1-sentence plain-text summary (if updated).", "areas": []}}`"#
             ),
         ),
         PauseSaveTarget::Area { title, file } => (
@@ -544,6 +562,7 @@ mod tests {
                 name: "Demo Platform".to_string(),
                 slug: "demo-platform".to_string(),
                 initial_context: "Event-driven billing".to_string(),
+                summary: String::new(),
                 ground_rules_completed: true,
                 ground_rules_status: Some(GroundRulesStatus::Completed),
                 created_at: "2026-01-01T00:00:00Z".to_string(),
@@ -575,11 +594,13 @@ mod tests {
         assert!(p.contains("\"type\": \"question\""));
         assert!(p.contains("\"type\": \"paused\""));
         assert!(p.contains("\"type\": \"complete\""));
+        assert!(p.contains("\"projectSummary\""));
 
         let resumed = build_ground_rules_prompt("Billing", "Multi-tenant SaaS", "", true);
         assert!(resumed.contains("Resuming a Paused Ground Rules Session"));
         assert!(resumed.contains("do NOT re-ask questions already answered"));
         assert!(resumed.contains("## Remaining Interview Topics"));
+        assert!(resumed.contains("\"projectSummary\""));
     }
 
     #[test]
@@ -774,5 +795,73 @@ mod tests {
         assert!(new_area.contains("02-billing.md"));
         assert!(new_area.contains("Billing"));
         assert!(new_area.contains("Never modify sibling area `.md` files"));
+    }
+
+    #[test]
+    fn project_summary_guidance_is_scoped_to_ground_rules_and_readme_prompts() {
+        let proj = sample_project();
+
+        let gr_pause = build_pause_and_save_prompt(PauseSaveTarget::GroundRules, None);
+        assert!(gr_pause.contains("\"projectSummary\""));
+
+        let readme_pause = build_pause_and_save_prompt(PauseSaveTarget::ReadmeRefine, None);
+        assert!(readme_pause.contains("\"projectSummary\""));
+
+        let area_pause = build_pause_and_save_prompt(
+            PauseSaveTarget::Area {
+                title: "Event Ingestion",
+                file: "01-event-ingestion.md",
+            },
+            None,
+        );
+        assert!(!area_pause.contains("projectSummary"));
+
+        let readme_standalone = build_standalone_refinement_prompt(
+            &proj,
+            "Overview & Ground Rules",
+            "README.md",
+            true,
+            "Clarify goals",
+            "",
+            None,
+        );
+        assert!(readme_standalone.contains("Current Summary: None yet"));
+        assert!(readme_standalone.contains("\"projectSummary\""));
+
+        let area_standalone = build_standalone_refinement_prompt(
+            &proj,
+            "Event Ingestion",
+            "01-event-ingestion.md",
+            false,
+            "Clarify retries",
+            "",
+            None,
+        );
+        assert!(!area_standalone.contains("projectSummary"));
+
+        let readme_live =
+            build_live_refinement_prompt("README.md", "Update goals", None, false, None);
+        assert!(readme_live.contains("\"projectSummary\""));
+
+        let area_live = build_live_refinement_prompt(
+            "01-event-ingestion.md",
+            "Update retries",
+            None,
+            false,
+            None,
+        );
+        assert!(!area_live.contains("projectSummary"));
+
+        let area_design = build_area_design_prompt(
+            &proj,
+            &proj.metadata.areas[0],
+            "",
+            "",
+            AreaDesignMode::Initial,
+        );
+        assert!(!area_design.contains("projectSummary"));
+
+        let new_area = build_new_area_prompt(&proj, "Reporting", "02-reporting.md", "", "");
+        assert!(!new_area.contains("projectSummary"));
     }
 }
