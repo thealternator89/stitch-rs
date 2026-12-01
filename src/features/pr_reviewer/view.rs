@@ -11,15 +11,16 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, Size, Theme, WindowExt as _,
     h_flex, v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, hsla,
-    prelude::FluentBuilder as _, px, relative,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, hsla, prelude::FluentBuilder as _, px, relative,
 };
 use tokio::sync::{mpsc, watch};
 
@@ -4045,24 +4046,17 @@ impl PrReviewerView {
                                                                                     .xsmall(),
                                                                             )
                                                                             .child(
-                                                                                div()
+                                                                                h_flex()
                                                                                     .flex_1()
                                                                                     .min_w_0()
-                                                                                    .font_family(
-                                                                                        theme
-                                                                                            .mono_font_family
-                                                                                            .clone(),
-                                                                                    )
-                                                                                    .text_xs()
-                                                                                    .text_color(
-                                                                                        theme
-                                                                                            .foreground,
-                                                                                    )
-                                                                                    .truncate()
-                                                                                    .child(
-                                                                                        file.path
-                                                                                            .clone(),
-                                                                                    ),
+                                                                                    .child(render_truncated_path(
+                                                                                        ("pr-diff-file-path", i),
+                                                                                        &file.path,
+                                                                                        None,
+                                                                                        theme.foreground,
+                                                                                        false,
+                                                                                        theme,
+                                                                                    )),
                                                                             ),
                                                                     )
                                                                     .child(
@@ -4489,11 +4483,8 @@ impl PrReviewerView {
                                 let is_posting = self.posting_comment_ids.contains(&comment_id);
                                 let is_line = comment.comment_type == ReviewCommentType::Line;
                                 let is_reply = comment.status == Some(ReviewCommentStatus::Reply);
-                                let location_label = match (comment.file.as_deref(), comment.line) {
-                                    (Some(f), Some(l)) => Some(format!("{f}:{l}")),
-                                    (Some(f), None) => Some(f.to_string()),
-                                    _ => None,
-                                };
+                                let comment_file =
+                                    comment.file.as_deref().filter(|f| !f.trim().is_empty());
                                 let critic_badge =
                                     render_critic_status_badge(comment, is_collapsed, theme);
 
@@ -4548,16 +4539,19 @@ impl PrReviewerView {
                                                         .into_any_element()
                                                 })
                                                 .when(is_line, |row| {
-                                                    row.when_some(location_label.clone(), |r, loc| {
+                                                    row.when_some(comment_file, |r, file| {
                                                         r.child(
-                                                            div()
+                                                            h_flex()
                                                                 .flex_1()
                                                                 .min_w_0()
-                                                                .font_family(theme.mono_font_family.clone())
-                                                                .text_xs()
-                                                                .text_color(theme.muted_foreground)
-                                                                .truncate()
-                                                                .child(loc),
+                                                                .child(render_truncated_path(
+                                                                    ("pr-comment-path-collapsed", idx),
+                                                                    file,
+                                                                    comment.line,
+                                                                    theme.muted_foreground,
+                                                                    false,
+                                                                    theme,
+                                                                )),
                                                         )
                                                     })
                                                 }),
@@ -4630,16 +4624,20 @@ impl PrReviewerView {
                                                         )
                                                     }),
                                             )
-                                            .when_some(location_label, |row, loc| {
+                                            .when_some(comment_file, |row, file| {
                                                 row.child(
-                                                    div()
+                                                    h_flex()
+                                                        .flex_1()
                                                         .min_w_0()
-                                                        .max_w(px(380.))
-                                                        .font_family(theme.mono_font_family.clone())
-                                                        .text_xs()
-                                                        .text_color(theme.muted_foreground)
-                                                        .truncate()
-                                                        .child(loc),
+                                                        .justify_end()
+                                                        .child(render_truncated_path(
+                                                            ("pr-comment-path-expanded", idx),
+                                                            file,
+                                                            None,
+                                                            theme.muted_foreground,
+                                                            true,
+                                                            theme,
+                                                        )),
                                                 )
                                             }),
                                     )
@@ -4768,15 +4766,20 @@ impl PrReviewerView {
                                                         .contains(&rej_id);
                                                     let is_line = comment.comment_type
                                                         == ReviewCommentType::Line;
-                                                    let loc_label =
-                                                        match (comment.file.as_deref(), comment.line)
-                                                        {
-                                                            (Some(f), Some(l)) => {
-                                                                Some(format!("{f}:{l}"))
-                                                            }
-                                                            (Some(f), None) => Some(f.to_string()),
-                                                            _ => None,
-                                                        };
+                                                    let has_code_lines = is_line
+                                                        && comment
+                                                            .code_lines
+                                                            .as_ref()
+                                                            .is_some_and(|lines| !lines.is_empty());
+                                                    let rejected_file = comment
+                                                        .file
+                                                        .as_deref()
+                                                        .filter(|f| !f.trim().is_empty());
+                                                    let rejected_line = if is_expanded && has_code_lines {
+                                                        None
+                                                    } else {
+                                                        comment.line
+                                                    };
                                                     let reason_text = comment
                                                         .reason
                                                         .clone()
@@ -4844,21 +4847,17 @@ impl PrReviewerView {
                                                                             },
                                                                         )
                                                                         .when(is_line, |row| {
-                                                                            row.when_some(loc_label, |r, loc| {
+                                                                            row.when_some(rejected_file, |r, file| {
                                                                                 r.child(
-                                                                                    div()
-                                                                                        .max_w(px(280.))
-                                                                                        .font_family(
-                                                                                            theme
-                                                                                                .mono_font_family
-                                                                                                .clone(),
-                                                                                        )
-                                                                                        .text_xs()
-                                                                                        .text_color(
-                                                                                            theme.muted_foreground,
-                                                                                        )
-                                                                                        .truncate()
-                                                                                        .child(loc),
+                                                                                    render_truncated_path(
+                                                                                        ("pr-rejected-comment-path", r_idx),
+                                                                                        file,
+                                                                                        rejected_line,
+                                                                                        theme.muted_foreground,
+                                                                                        false,
+                                                                                        theme,
+                                                                                    )
+                                                                                    .max_w(px(280.)),
                                                                                 )
                                                                             })
                                                                         }),
@@ -4910,15 +4909,7 @@ impl PrReviewerView {
                                                                     .border_color(theme.border)
                                                                     .gap_2()
                                                                     .when(
-                                                                        is_line
-                                                                            && comment
-                                                                                .code_lines
-                                                                                .as_ref()
-                                                                                .is_some_and(
-                                                                                    |lines| {
-                                                                                        !lines.is_empty()
-                                                                                    },
-                                                                                ),
+                                                                        has_code_lines,
                                                                         |inner| {
                                                                             let lines = comment
                                                                                 .code_lines
@@ -5064,6 +5055,69 @@ fn render_code_context_block(code_lines: &[CodeContextLine], theme: &Theme) -> A
             ),
         )
         .into_any_element()
+}
+
+fn format_path_label(file: &str, line: Option<usize>) -> String {
+    match line {
+        Some(l) => format!("{file}:{l}"),
+        None => file.to_string(),
+    }
+}
+
+fn split_display_path(file: &str, line: Option<usize>) -> (Option<String>, String) {
+    if let Some(sep_idx) = file.rfind(['/', '\\'])
+        && sep_idx > 0
+        && sep_idx + 1 < file.len()
+    {
+        return (
+            Some(file[..sep_idx].to_string()),
+            format_path_label(&file[sep_idx..], line),
+        );
+    }
+    (None, format_path_label(file, line))
+}
+
+fn render_truncated_path(
+    id: impl Into<ElementId>,
+    file: &str,
+    line: Option<usize>,
+    text_color: Hsla,
+    align_right: bool,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let tooltip_text = SharedString::from(format_path_label(file, line));
+    let (dir_prefix, tail) = split_display_path(file, line);
+
+    h_flex()
+        .id(id)
+        .items_center()
+        .min_w_0()
+        .max_w_full()
+        .overflow_hidden()
+        .font_family(theme.mono_font_family.clone())
+        .text_xs()
+        .text_color(text_color)
+        .when_some(dir_prefix, |row, dir| {
+            row.child(
+                div()
+                    .min_w_0()
+                    .flex_shrink(1.0)
+                    .when(align_right, |el| el.text_right())
+                    .truncate()
+                    .child(dir),
+            )
+        })
+        .child(
+            div()
+                .min_w_0()
+                .flex_shrink_0()
+                .max_w_full()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis_middle()
+                .child(tail),
+        )
+        .tooltip(move |window, cx| Tooltip::new(tooltip_text.clone()).build(window, cx))
 }
 
 impl Render for PrReviewerView {
@@ -5406,5 +5460,61 @@ mod tests {
             make_phase(CRITIC_PHASE_ID, PhaseRunStatus::Completed),
         ];
         assert!((compute_phase_progress_fraction(&all_done) - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn format_path_label_handles_optional_line_suffix() {
+        assert_eq!(
+            format_path_label("packages/billing-service/src/handlers/CreateInvoiceHandler.cs", None),
+            "packages/billing-service/src/handlers/CreateInvoiceHandler.cs"
+        );
+        assert_eq!(
+            format_path_label("packages/billing-service/src/handlers/CreateInvoiceHandler.cs", Some(142)),
+            "packages/billing-service/src/handlers/CreateInvoiceHandler.cs:142"
+        );
+    }
+
+    #[test]
+    fn split_display_path_preserves_directory_prefix_and_filename_tail() {
+        assert_eq!(
+            split_display_path("packages/billing-service/src/handlers/CreateInvoiceHandler.cs", None),
+            (
+                Some("packages/billing-service/src/handlers".to_string()),
+                "/CreateInvoiceHandler.cs".to_string(),
+            )
+        );
+        assert_eq!(
+            split_display_path(
+                "packages/billing-service/src/handlers/CreateInvoiceHandler.cs",
+                Some(142)
+            ),
+            (
+                Some("packages/billing-service/src/handlers".to_string()),
+                "/CreateInvoiceHandler.cs:142".to_string(),
+            )
+        );
+        assert_eq!(
+            split_display_path("Cargo.toml", None),
+            (None, "Cargo.toml".to_string())
+        );
+        assert_eq!(
+            split_display_path("Cargo.toml", Some(12)),
+            (None, "Cargo.toml:12".to_string())
+        );
+        assert_eq!(
+            split_display_path("/Cargo.toml", None),
+            (None, "/Cargo.toml".to_string())
+        );
+        assert_eq!(
+            split_display_path(r"packages\billing\src\handler.rs", Some(7)),
+            (
+                Some(r"packages\billing\src".to_string()),
+                r"\handler.rs:7".to_string(),
+            )
+        );
+        assert_eq!(
+            split_display_path("src/dir/", None),
+            (None, "src/dir/".to_string())
+        );
     }
 }
