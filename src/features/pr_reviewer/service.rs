@@ -25,7 +25,7 @@ use crate::types::{
     AppSettings, CodeContextLine, CopilotModelInfo, CopilotUsage, KnownDoc, PhaseUsage,
     PostPrCommentRequest, PrDiffFile, PrHostType, PrMetadata, ReviewComment, ReviewCommentStatus,
     ReviewCommentType, ReviewPhase, TicketData, resolve_billing_multiplier,
-    resolve_effective_parallelism, system_cpu_count,
+    resolve_effective_parallelism, system_cpu_count, utf16_line_len,
 };
 
 const MAX_CONTEXT_LINES: usize = 25;
@@ -305,6 +305,18 @@ pub fn extract_file_context(
             })
             .collect(),
     )
+}
+
+/// Returns the UTF-16 length of `target_line` (1-based) in `file_path` relative to `repo_path`.
+pub fn extract_file_line_length(
+    repo_path: &Path,
+    file_path: &str,
+    target_line: usize,
+) -> Option<usize> {
+    extract_file_context(repo_path, file_path, target_line, 0)?
+        .into_iter()
+        .find(|cl| cl.is_target && cl.line == target_line)
+        .map(|cl| utf16_line_len(&cl.text))
 }
 
 /// Parses a streamed JSONL object emitted during a PR review phase and enriches line comments with code context.
@@ -1616,8 +1628,32 @@ impl PrReviewerService {
     ) -> anyhow::Result<()> {
         let provider = build_code_review_provider(settings)?;
         let remote_url = self.git.get_remote_url(repo_path).await;
+
+        let mut enriched_request = None;
+        if request.comment_type == ReviewCommentType::Line
+            && request.thread_id.is_none()
+            && request.line_length.is_none()
+        {
+            if let (Some(file), Some(line)) = (
+                request
+                    .file
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
+                request.line.filter(|&l| l >= 1),
+            ) {
+                let effective_repo = self.effective_repo_path(repo_path).await;
+                if let Some(disk_len) = extract_file_line_length(&effective_repo, file, line) {
+                    let mut cloned = request.clone();
+                    cloned.line_length = Some(disk_len);
+                    enriched_request = Some(cloned);
+                }
+            }
+        }
+
+        let effective_request = enriched_request.as_ref().unwrap_or(request);
         provider
-            .post_pr_comment(pr_url_or_id, request, remote_url.as_deref())
+            .post_pr_comment(pr_url_or_id, effective_request, remote_url.as_deref())
             .await
     }
 
@@ -1956,6 +1992,25 @@ mod tests {
         assert!(extract_file_context(&tmp, "../etc/passwd", 1, 1).is_none());
         assert!(extract_file_context(&tmp, "src/main.rs", 0, 1).is_none());
         assert!(extract_file_context(&tmp, "src/missing.rs", 1, 1).is_none());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn extract_file_line_length_reads_disk_utf16_lengths_and_rejects_invalid_inputs() {
+        let tmp = unique_temp_dir("stitch-rs-line-len");
+        let src_dir = tmp.join("src");
+        std::fs::create_dir_all(&src_dir).expect("mkdir");
+        let sample = "let a = 1;\r\n\nlet emoji = \"😀\";\r\n";
+        std::fs::write(src_dir.join("lib.rs"), sample).expect("write sample");
+
+        assert_eq!(extract_file_line_length(&tmp, "/src/lib.rs", 1), Some(10));
+        assert_eq!(extract_file_line_length(&tmp, "src/lib.rs", 2), Some(0));
+        assert_eq!(extract_file_line_length(&tmp, "src/lib.rs", 3), Some(17));
+        assert_eq!(extract_file_line_length(&tmp, "src/lib.rs", 0), None);
+        assert_eq!(extract_file_line_length(&tmp, "src/lib.rs", 99), None);
+        assert_eq!(extract_file_line_length(&tmp, "src/missing.rs", 1), None);
+        assert_eq!(extract_file_line_length(&tmp, "../etc/passwd", 1), None);
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

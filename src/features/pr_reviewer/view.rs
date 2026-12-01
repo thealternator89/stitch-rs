@@ -2050,6 +2050,7 @@ impl PrReviewerView {
             comment_type: comment.comment_type,
             file: comment.file.clone(),
             line: comment.line,
+            line_length: comment.target_line_length(),
             comment: final_text.clone(),
             edited: is_edited,
             thread_id: comment.thread_id,

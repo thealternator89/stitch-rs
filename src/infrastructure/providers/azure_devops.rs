@@ -594,6 +594,10 @@ pub(crate) fn build_ado_pr_thread_payload(comment: &PostPrCommentRequest) -> ser
             } else {
                 format!("/{normalized}")
             };
+            let (end_line, end_offset) = match comment.line_length {
+                Some(len) => (line, len.saturating_add(1)),
+                None => (line.saturating_add(1), 1),
+            };
             thread["threadContext"] = json!({
                 "filePath": formatted_path,
                 "rightFileStart": {
@@ -601,8 +605,8 @@ pub(crate) fn build_ado_pr_thread_payload(comment: &PostPrCommentRequest) -> ser
                     "offset": 1
                 },
                 "rightFileEnd": {
-                    "line": line + 1,
-                    "offset": 1
+                    "line": end_line,
+                    "offset": end_offset
                 }
             });
         }
@@ -1679,6 +1683,7 @@ mod tests {
             comment_type: ReviewCommentType::General,
             file: None,
             line: None,
+            line_length: None,
             comment: "Consider splitting this module.".to_string(),
             edited: false,
             thread_id: None,
@@ -1694,6 +1699,7 @@ mod tests {
             comment_type: ReviewCommentType::Line,
             file: Some(r"src\auth\login.rs".to_string()),
             line: Some(42),
+            line_length: Some(28),
             comment: "Avoid unwrapping token here.".to_string(),
             edited: true,
             thread_id: None,
@@ -1707,8 +1713,45 @@ mod tests {
         );
         assert_eq!(line_json["threadContext"]["rightFileStart"]["line"], 42);
         assert_eq!(line_json["threadContext"]["rightFileStart"]["offset"], 1);
-        assert_eq!(line_json["threadContext"]["rightFileEnd"]["line"], 43);
-        assert_eq!(line_json["threadContext"]["rightFileEnd"]["offset"], 1);
+        assert_eq!(line_json["threadContext"]["rightFileEnd"]["line"], 42);
+        assert_eq!(line_json["threadContext"]["rightFileEnd"]["offset"], 29);
+
+        let empty_line = PostPrCommentRequest {
+            comment_type: ReviewCommentType::Line,
+            file: Some("src/auth/login.rs".to_string()),
+            line: Some(42),
+            line_length: Some(0),
+            comment: "Empty line.".to_string(),
+            edited: false,
+            thread_id: None,
+        };
+        let empty_line_json = build_ado_pr_thread_payload(&empty_line);
+        assert_eq!(
+            empty_line_json["threadContext"]["rightFileStart"]["line"],
+            42
+        );
+        assert_eq!(
+            empty_line_json["threadContext"]["rightFileStart"]["offset"],
+            1
+        );
+        assert_eq!(empty_line_json["threadContext"]["rightFileEnd"]["line"], 42);
+        assert_eq!(
+            empty_line_json["threadContext"]["rightFileEnd"]["offset"],
+            1
+        );
+
+        let unknown_len = PostPrCommentRequest {
+            comment_type: ReviewCommentType::Line,
+            file: Some("src/auth/login.rs".to_string()),
+            line: Some(42),
+            line_length: None,
+            comment: "Unknown length fallback.".to_string(),
+            edited: false,
+            thread_id: None,
+        };
+        let fallback_json = build_ado_pr_thread_payload(&unknown_len);
+        assert_eq!(fallback_json["threadContext"]["rightFileEnd"]["line"], 43);
+        assert_eq!(fallback_json["threadContext"]["rightFileEnd"]["offset"], 1);
     }
 
     #[test]

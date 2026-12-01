@@ -572,6 +572,13 @@ pub struct ReviewPhase {
     pub model: Option<String>,
 }
 
+/// Returns the length of a single source line in UTF-16 code units, excluding any trailing `\r` or `\n`.
+pub fn utf16_line_len(text: &str) -> usize {
+    text.trim_end_matches(&['\r', '\n'][..])
+        .encode_utf16()
+        .count()
+}
+
 /// Source line slice surrounding a line-specific PR review comment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -626,6 +633,21 @@ pub struct ReviewComment {
     pub merged_from_indices: Option<Vec<usize>>,
 }
 
+impl ReviewComment {
+    /// Returns the UTF-16 length of the target line from `code_lines`, if this is a line comment with matching context.
+    pub fn target_line_length(&self) -> Option<usize> {
+        if self.comment_type != ReviewCommentType::Line {
+            return None;
+        }
+        let target_line = self.line.filter(|&l| l >= 1)?;
+        self.code_lines
+            .as_ref()?
+            .iter()
+            .find(|cl| cl.is_target && cl.line == target_line)
+            .map(|cl| utf16_line_len(&cl.text))
+    }
+}
+
 /// Line span for an existing PR comment thread anchored to a file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -664,6 +686,7 @@ pub struct PostPrCommentRequest {
     pub comment_type: ReviewCommentType,
     pub file: Option<String>,
     pub line: Option<usize>,
+    pub line_length: Option<usize>,
     pub comment: String,
     pub edited: bool,
     pub thread_id: Option<u64>,
@@ -824,5 +847,75 @@ mod tests {
         // Falls back to 1.0 baseline when neither is available
         assert_eq!(resolve_billing_multiplier(&models, "auto", None), 1.0);
         assert_eq!(resolve_billing_multiplier(&models, "missing", None), 1.0);
+    }
+
+    #[test]
+    fn utf16_line_len_handles_ascii_empty_newlines_and_surrogate_pairs() {
+        assert_eq!(utf16_line_len(""), 0);
+        assert_eq!(utf16_line_len("\n"), 0);
+        assert_eq!(utf16_line_len("\r\n"), 0);
+        assert_eq!(utf16_line_len("let x = 1;\r\n"), 10);
+        assert_eq!(utf16_line_len("let x = 1;\n"), 10);
+        assert_eq!(utf16_line_len("a😀b"), 4);
+    }
+
+    #[test]
+    fn target_line_length_extracts_utf16_len_for_matching_line_comment() {
+        let make_comment = |comment_type: ReviewCommentType,
+                            line: Option<usize>,
+                            code_lines: Option<Vec<CodeContextLine>>| ReviewComment {
+            id: "c1".to_string(),
+            comment_type,
+            file: Some("src/lib.rs".to_string()),
+            line,
+            context: Some(1),
+            comment: "Check this".to_string(),
+            phase: None,
+            phase_id: None,
+            code_lines,
+            posted: false,
+            status: None,
+            reason: None,
+            thread_id: None,
+            merged_from_indices: None,
+        };
+
+        let ctx = vec![
+            CodeContextLine {
+                line: 9,
+                text: "fn before() {}".to_string(),
+                is_target: false,
+            },
+            CodeContextLine {
+                line: 10,
+                text: "let s = \"😀\";".to_string(),
+                is_target: true,
+            },
+        ];
+        assert_eq!(
+            make_comment(ReviewCommentType::Line, Some(10), Some(ctx.clone())).target_line_length(),
+            Some(13)
+        );
+        assert_eq!(
+            make_comment(ReviewCommentType::Line, Some(11), Some(ctx.clone())).target_line_length(),
+            None
+        );
+        assert_eq!(
+            make_comment(ReviewCommentType::General, Some(10), Some(ctx)).target_line_length(),
+            None
+        );
+        assert_eq!(
+            make_comment(ReviewCommentType::Line, Some(10), None).target_line_length(),
+            None
+        );
+        let empty_ctx = vec![CodeContextLine {
+            line: 5,
+            text: String::new(),
+            is_target: true,
+        }];
+        assert_eq!(
+            make_comment(ReviewCommentType::Line, Some(5), Some(empty_ctx)).target_line_length(),
+            Some(0)
+        );
     }
 }
