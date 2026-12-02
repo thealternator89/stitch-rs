@@ -13,6 +13,7 @@ use gpui_kit::component::input::{
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, Theme, WindowExt as _, h_flex,
     v_flex,
@@ -36,9 +37,10 @@ use crate::features::solution_designer::service::{
 };
 use crate::features::solution_designer::storage::{
     AreaSaveMode, AreaStatus, DesignArea, GroundRulesStatus, LoadedProject, README_FILE_NAME,
-    create_project, list_projects, load_project, next_area_filename, open_directory_in_os,
-    read_project_file, reconcile_ground_rules_with_status, record_area_saved,
-    sanitize_relative_md_file, set_area_status, touch_project_document, write_project_file,
+    TrashProjectError, create_project, delete_project_permanently, list_projects, load_project,
+    next_area_filename, open_directory_in_os, os_trash_name, read_project_file,
+    reconcile_ground_rules_with_status, record_area_saved, sanitize_relative_md_file,
+    set_area_status, touch_project_document, trash_project, write_project_file,
 };
 use crate::infrastructure::copilot::CopilotService;
 use crate::infrastructure::notifications::NotificationService;
@@ -192,6 +194,8 @@ pub struct SolutionDesignerView {
     projects: Vec<LoadedProject>,
     projects_loading: bool,
     projects_error: Option<String>,
+    deleting_project_dir: Option<PathBuf>,
+    delete_error: Option<String>,
     last_synced_base_dir: Option<PathBuf>,
 
     // Model selection
@@ -325,6 +329,7 @@ impl SolutionDesignerView {
             }
             if base_dir != this.last_synced_base_dir {
                 this.last_synced_base_dir = base_dir.clone();
+                this.delete_error = None;
                 this.refresh_projects_for_dir(base_dir, window, cx);
             }
             cx.notify();
@@ -399,6 +404,8 @@ impl SolutionDesignerView {
             projects: Vec::new(),
             projects_loading: false,
             projects_error: None,
+            deleting_project_dir: None,
+            delete_error: None,
             last_synced_base_dir: initial_base_dir.clone(),
             model_dropdown,
             selected_model: initial_model,
@@ -577,6 +584,7 @@ impl SolutionDesignerView {
             Ok(project) => {
                 self.validation_error = None;
                 self.status_notice = None;
+                self.delete_error = None;
                 self.project_name_input
                     .update(cx, |input, cx| input.set_value("", window, cx));
                 self.initial_context_input
@@ -624,6 +632,7 @@ impl SolutionDesignerView {
         self.attached_refine_lines = None;
         self.validation_error = None;
         self.status_notice = None;
+        self.delete_error = None;
         self.autosave_state = AutosaveState::Idle;
         self.autosave_generation = self.autosave_generation.wrapping_add(1);
         self.last_agent_doc_snapshot = None;
@@ -941,6 +950,413 @@ impl SolutionDesignerView {
         });
     }
 
+    fn open_delete_project_modal(
+        &mut self,
+        project: LoadedProject,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.deleting_project_dir.is_some() {
+            return;
+        }
+        let view = cx.entity();
+        let trash_name = os_trash_name();
+        let project_name = project.metadata.name.clone();
+        let project_dir_str = project.dir.display().to_string();
+        let has_active_session = self
+            .active_project
+            .as_ref()
+            .is_some_and(|p| p.dir == project.dir)
+            && (self.stage == WorkspaceStage::Interviewing || self.active_session.is_some());
+
+        window.open_dialog(cx, move |dialog, _window, cx| {
+            let theme = cx.theme();
+            let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
+            let view_for_confirm = view.clone();
+            let project_for_confirm = project.clone();
+
+            dialog
+                .w(px(480.))
+                .overlay_closable(true)
+                .close_button(true)
+                .title(
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(LucideIcon::TriangleAlert)
+                                .with_size(Size::Medium)
+                                .text_color(amber),
+                        )
+                        .child("Delete Project?"),
+                )
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(format!(
+                                    "Project \"{project_name}\" and all its design documents will be moved to the {trash_name}."
+                                )),
+                        )
+                        .child(
+                            div()
+                                .px_3()
+                                .py_2()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(theme.border)
+                                .bg(theme.sidebar)
+                                .text_xs()
+                                .font_family(theme.mono_font_family.clone())
+                                .text_color(theme.foreground)
+                                .child(project_dir_str.clone()),
+                        )
+                        .when(has_active_session, |col| {
+                            col.child(
+                                h_flex()
+                                    .p_2p5()
+                                    .gap_2()
+                                    .items_start()
+                                    .rounded(theme.radius)
+                                    .border_1()
+                                    .border_color(amber.opacity(0.4))
+                                    .bg(amber.opacity(0.08))
+                                    .text_xs()
+                                    .text_color(amber)
+                                    .child(Icon::new(LucideIcon::TriangleAlert).small().flex_shrink_0())
+                                    .child(div().flex_1().child(
+                                        "The active Copilot design session for this project will be cancelled and stopped.",
+                                    )),
+                            )
+                        })
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(format!(
+                                    "You can restore this folder from the {trash_name} if needed."
+                                )),
+                        ),
+                )
+                .footer(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("sd-delete-project-cancel")
+                                .ghost()
+                                .label("Cancel")
+                                .on_click(|_, window, cx| {
+                                    window.close_dialog(cx);
+                                }),
+                        )
+                        .child(
+                            Button::new("sd-delete-project-confirm")
+                                .danger()
+                                .icon(Icon::new(LucideIcon::Trash).small())
+                                .label(format!("Move to {trash_name}"))
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    view_for_confirm.update(cx, |this, cx| {
+                                        this.execute_delete_project(
+                                            project_for_confirm.clone(),
+                                            false,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                        ),
+                )
+        });
+    }
+
+    fn open_permanent_delete_confirm_modal(
+        &mut self,
+        project: LoadedProject,
+        reason: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let view = cx.entity();
+        let trash_name = os_trash_name();
+        let project_name = project.metadata.name.clone();
+        let project_dir_str = project.dir.display().to_string();
+
+        window.open_dialog(cx, move |dialog, _window, cx| {
+            let theme = cx.theme();
+            let red = hsla(0.0, 0.78, 0.55, 1.0);
+            let view_for_confirm = view.clone();
+            let project_for_confirm = project.clone();
+
+            dialog
+                .w(px(480.))
+                .overlay_closable(true)
+                .close_button(true)
+                .title(
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(LucideIcon::TriangleAlert)
+                                .with_size(Size::Medium)
+                                .text_color(red),
+                        )
+                        .child(format!("Couldn't Move to {trash_name}")),
+                )
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(format!(
+                                    "Moving \"{project_name}\" to the {trash_name} failed: {reason}"
+                                )),
+                        )
+                        .child(
+                            div()
+                                .px_3()
+                                .py_2()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(theme.border)
+                                .bg(theme.sidebar)
+                                .text_xs()
+                                .font_family(theme.mono_font_family.clone())
+                                .text_color(theme.foreground)
+                                .child(project_dir_str.clone()),
+                        )
+                        .child(
+                            h_flex()
+                                .p_2p5()
+                                .gap_2()
+                                .items_start()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(red.opacity(0.4))
+                                .bg(red.opacity(0.08))
+                                .text_xs()
+                                .text_color(red)
+                                .child(Icon::new(LucideIcon::CircleAlert).small().flex_shrink_0())
+                                .child(div().flex_1().child(
+                                    "Permanently delete this project directory instead? All files inside it will be removed immediately and cannot be recovered.",
+                                )),
+                        ),
+                )
+                .footer(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("sd-perm-delete-cancel")
+                                .ghost()
+                                .label("Cancel")
+                                .on_click(|_, window, cx| {
+                                    window.close_dialog(cx);
+                                }),
+                        )
+                        .child(
+                            Button::new("sd-perm-delete-confirm")
+                                .danger()
+                                .icon(Icon::new(LucideIcon::Trash).small())
+                                .label("Permanently Delete")
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    view_for_confirm.update(cx, |this, cx| {
+                                        this.execute_delete_project(
+                                            project_for_confirm.clone(),
+                                            true,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                        ),
+                )
+        });
+    }
+
+    fn execute_delete_project(
+        &mut self,
+        project: LoadedProject,
+        permanent: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.deleting_project_dir.is_some() {
+            return;
+        }
+        let Some(base_dir) = self
+            .app_state
+            .read(cx)
+            .settings
+            .solution_design_base_dir
+            .clone()
+        else {
+            let msg = "Solution Design base directory is not configured.".to_string();
+            self.delete_error = Some(msg.clone());
+            self.validation_error = Some(msg);
+            cx.notify();
+            return;
+        };
+
+        let project_dir = project.dir.clone();
+        let project_name = project.metadata.name.clone();
+        self.deleting_project_dir = Some(project_dir.clone());
+        self.delete_error = None;
+        self.validation_error = None;
+        self.status_notice = None;
+
+        let is_active = self
+            .active_project
+            .as_ref()
+            .is_some_and(|p| p.dir == project_dir);
+        let service_to_stop = if is_active {
+            self.autosave_generation = self.autosave_generation.wrapping_add(1);
+            self.session_run_id = self.session_run_id.wrapping_add(1);
+            self.pending_turn_rollback = None;
+            self.last_agent_doc_snapshot = None;
+            self.is_generating = false;
+            self.is_waiting_for_user = false;
+            self.pending_pause_save = false;
+            self.close_session_after_turn = false;
+            self.active_session = None;
+            self.stage = WorkspaceStage::Viewing;
+            self.set_task(None, cx);
+            Some(Arc::clone(&self.service))
+        } else {
+            None
+        };
+        cx.notify();
+
+        let view = cx.entity();
+        window
+            .spawn(cx, async move |cx| {
+                let res = spawn_tokio(async move {
+                    if let Some(svc) = service_to_stop {
+                        svc.stop().await;
+                    }
+                    tokio::task::spawn_blocking(move || {
+                        if permanent {
+                            delete_project_permanently(&base_dir, &project_dir)
+                        } else {
+                            trash_project(&base_dir, &project_dir)
+                        }
+                    })
+                    .await
+                })
+                .await;
+
+                let _ = cx.update(|window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.deleting_project_dir = None;
+                        match res {
+                            Ok(Ok(Ok(()))) => {
+                                let notice = if permanent {
+                                    format!("Permanently deleted \"{project_name}\".")
+                                } else {
+                                    format!(
+                                        "Moved \"{project_name}\" to the {}.",
+                                        os_trash_name()
+                                    )
+                                };
+                                this.finish_project_deleted(&project.dir, notice, window, cx);
+                            }
+                            Ok(Ok(Err(TrashProjectError::NotFound(_)))) => {
+                                this.finish_project_deleted(
+                                    &project.dir,
+                                    format!(
+                                        "Project \"{project_name}\" was already removed from disk."
+                                    ),
+                                    window,
+                                    cx,
+                                );
+                            }
+                            Ok(Ok(Err(TrashProjectError::TrashFailed(reason)))) if !permanent => {
+                                this.open_permanent_delete_confirm_modal(
+                                    project, reason, window, cx,
+                                );
+                                cx.notify();
+                            }
+                            Ok(Ok(Err(err))) => {
+                                let msg = err.to_string();
+                                this.delete_error = Some(msg.clone());
+                                this.validation_error = Some(msg);
+                                cx.notify();
+                            }
+                            Ok(Err(join_err)) => {
+                                let msg = format!("Delete task failed: {join_err}");
+                                this.delete_error = Some(msg.clone());
+                                this.validation_error = Some(msg);
+                                cx.notify();
+                            }
+                            Err(err) => {
+                                let msg = format!("Delete task failed: {err}");
+                                this.delete_error = Some(msg.clone());
+                                this.validation_error = Some(msg);
+                                cx.notify();
+                            }
+                        }
+                    });
+                });
+            })
+            .detach();
+    }
+
+    fn finish_project_deleted(
+        &mut self,
+        project_dir: &PathBuf,
+        notice: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .active_project
+            .as_ref()
+            .is_some_and(|p| &p.dir == project_dir)
+        {
+            self.screen = ViewScreen::Landing;
+            self.active_project = None;
+            self.selected_target = SelectedTarget::Readme;
+            self.stage = WorkspaceStage::Viewing;
+            self.active_session = None;
+            self.doc_view_mode = DocViewMode::Rendered;
+            self.doc_markdown.clear();
+            self.doc_last_saved.clear();
+            self.doc_load_error = None;
+            self.autosave_state = AutosaveState::Idle;
+            self.autosave_generation = self.autosave_generation.wrapping_add(1);
+            self.last_agent_doc_snapshot = None;
+            self.editor_selection_lines = None;
+            self.attached_refine_lines = None;
+            self.doc_editor
+                .update(cx, |editor, cx| editor.set_value("", window, cx));
+            self.is_refining = false;
+            self.feed.clear();
+            self.current_suggestions.clear();
+            self.cumulative_usage = None;
+            self.active_db_session_id = None;
+            self.last_retry_turn = None;
+            self.validation_error = None;
+            self.set_task(None, cx);
+        }
+
+        self.projects.retain(|p| &p.dir != project_dir);
+        self.delete_error = None;
+        self.status_notice = Some(notice);
+        self.refresh_projects(window, cx);
+        cx.notify();
+    }
+
     fn guard_if_interviewing(
         &mut self,
         window: &mut Window,
@@ -988,6 +1404,7 @@ impl SolutionDesignerView {
             this.is_refining = false;
             this.validation_error = None;
             this.status_notice = None;
+            this.delete_error = None;
             this.refresh_projects(window, cx);
             cx.notify();
         });
@@ -2354,12 +2771,69 @@ impl SolutionDesignerView {
                     ),
             )
             .child(
-                div()
+                v_flex()
                     .flex_1()
                     .min_h_0()
                     .w_full()
                     .overflow_y_scrollbar()
                     .p_6()
+                    .gap_3()
+                    .when_some(self.status_notice.clone(), |col, msg| {
+                        col.child(
+                            h_flex()
+                                .w_full()
+                                .px_3()
+                                .py_2()
+                                .gap_2()
+                                .items_center()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(green.opacity(0.35))
+                                .bg(green.opacity(0.08))
+                                .text_xs()
+                                .text_color(green)
+                                .child(Icon::new(LucideIcon::CircleCheck).small().flex_shrink_0())
+                                .child(div().flex_1().min_w_0().child(msg))
+                                .child(
+                                    Button::new("sd-dismiss-landing-notice")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(Icon::new(LucideIcon::X).xsmall())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.status_notice = None;
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                    })
+                    .when_some(self.delete_error.clone(), |col, err| {
+                        col.child(
+                            h_flex()
+                                .w_full()
+                                .px_3()
+                                .py_2()
+                                .gap_2()
+                                .items_center()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(red.opacity(0.4))
+                                .bg(red.opacity(0.08))
+                                .text_xs()
+                                .text_color(red)
+                                .child(Icon::new(LucideIcon::CircleAlert).small().flex_shrink_0())
+                                .child(div().flex_1().min_w_0().child(err))
+                                .child(
+                                    Button::new("sd-dismiss-delete-error")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(Icon::new(LucideIcon::X).xsmall())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.delete_error = None;
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                    })
                     .child(self.render_projects_list(&theme, green, amber, red, cx)),
             );
 
@@ -2495,78 +2969,125 @@ impl SolutionDesignerView {
                 };
 
                 let updated_label = format_rfc3339_short(&project.metadata.updated_at);
-                let proj_clone = project.clone();
+                let proj_for_open = project.clone();
+                let proj_for_delete = project.clone();
+                let is_deleting_this = self
+                    .deleting_project_dir
+                    .as_ref()
+                    .is_some_and(|d| d == &project.dir);
+                let any_deleting = self.deleting_project_dir.is_some();
 
                 h_flex()
-                    .id(("sd-project-card", idx))
                     .w_full()
-                    .p_4()
+                    .p_3()
                     .items_center()
                     .justify_between()
-                    .gap_4()
+                    .gap_2()
                     .rounded(theme.radius_lg)
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.sidebar)
-                    .cursor_pointer()
                     .hover(|s| s.bg(theme.secondary_hover))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_project(proj_clone.clone(), window, cx);
-                    }))
                     .child(
-                        v_flex()
+                        h_flex()
+                            .id(("sd-project-card", idx))
                             .flex_1()
                             .min_w_0()
-                            .gap_1()
+                            .p_1()
+                            .items_center()
+                            .justify_between()
+                            .gap_4()
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if this
+                                    .deleting_project_dir
+                                    .as_ref()
+                                    .is_some_and(|d| d == &proj_for_open.dir)
+                                {
+                                    return;
+                                }
+                                this.open_project(proj_for_open.clone(), window, cx);
+                            }))
                             .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(Icon::new(LucideIcon::Folder).small().text_color(theme.primary))
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_1()
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                Icon::new(LucideIcon::Folder)
+                                                    .small()
+                                                    .text_color(theme.primary),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .truncate()
+                                                    .child(project.metadata.name.clone()),
+                                            ),
+                                    )
+                                    .when_some(project.metadata.list_summary(), |col, summary| {
+                                        col.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.muted_foreground)
+                                                .truncate()
+                                                .child(summary),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                v_flex()
+                                    .items_end()
+                                    .gap_1()
+                                    .flex_shrink_0()
                                     .child(
                                         div()
-                                            .text_sm()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .truncate()
-                                            .child(project.metadata.name.clone()),
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded(theme.radius)
+                                            .border_1()
+                                            .border_color(badge_color.opacity(0.4))
+                                            .bg(badge_color.opacity(0.1))
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(badge_color)
+                                            .child(progress_label),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .text_xs()
+                                            .text_color(theme.muted_foreground)
+                                            .child(Icon::new(LucideIcon::Clock).xsmall())
+                                            .child(updated_label),
                                     ),
-                            )
-                            .when_some(project.metadata.list_summary(), |col, summary| {
-                                col.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .truncate()
-                                        .child(summary),
-                                )
-                            }),
+                            ),
                     )
                     .child(
-                        v_flex()
-                            .items_end()
-                            .gap_1()
+                        div()
+                            .id(("sd-project-delete-wrap", idx))
                             .flex_shrink_0()
+                            .tooltip(|window, cx| Tooltip::new("Delete project").build(window, cx))
                             .child(
-                                div()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded(theme.radius)
-                                    .border_1()
-                                    .border_color(badge_color.opacity(0.4))
-                                    .bg(badge_color.opacity(0.1))
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(badge_color)
-                                    .child(progress_label),
-                            )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(Icon::new(LucideIcon::Clock).xsmall())
-                                    .child(updated_label),
+                                Button::new(("sd-project-delete", idx))
+                                    .ghost()
+                                    .small()
+                                    .disabled(any_deleting)
+                                    .loading(is_deleting_this)
+                                    .icon(Icon::new(LucideIcon::Trash).small())
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_delete_project_modal(
+                                            proj_for_delete.clone(),
+                                            window,
+                                            cx,
+                                        );
+                                    })),
                             ),
                     )
             }))
@@ -2614,6 +3135,7 @@ impl SolutionDesignerView {
                         h_flex()
                             .px_2()
                             .items_center()
+                            .flex_wrap()
                             .gap_1p5()
                             .child(
                                 Button::new("sd-open-folder")
@@ -2639,7 +3161,25 @@ impl SolutionDesignerView {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.reload_active_project_from_disk(window, cx);
                                     })),
-                            ),
+                            )
+                            .child({
+                                let is_deleting_active = self
+                                    .deleting_project_dir
+                                    .as_ref()
+                                    .is_some_and(|d| d == &project.dir);
+                                Button::new("sd-delete-active-project")
+                                    .ghost()
+                                    .xsmall()
+                                    .disabled(self.deleting_project_dir.is_some())
+                                    .loading(is_deleting_active)
+                                    .icon(Icon::new(LucideIcon::Trash).xsmall())
+                                    .label("Delete")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if let Some(proj) = this.active_project.clone() {
+                                            this.open_delete_project_modal(proj, window, cx);
+                                        }
+                                    }))
+                            }),
                     ),
             )
             .child(

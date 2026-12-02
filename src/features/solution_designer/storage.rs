@@ -810,6 +810,250 @@ pub fn open_directory_in_os(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Returns the user-facing OS trash/recycle bin name for the current platform.
+pub fn os_trash_name() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        "Recycle Bin"
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Trash"
+    }
+}
+
+/// Errors returned when trashing or permanently deleting a Solution Designer project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrashProjectError {
+    /// The project directory no longer exists on disk.
+    NotFound(PathBuf),
+    /// Safety validation failed (not a direct project child of `base_dir`, symlink, or missing `.stitch.json`).
+    InvalidTarget(String),
+    /// Moving to the OS trash failed (or permanent deletion failed).
+    TrashFailed(String),
+}
+
+impl std::fmt::Display for TrashProjectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFound(path) => {
+                write!(f, "Project directory does not exist: {}", path.display())
+            }
+            Self::InvalidTarget(msg) | Self::TrashFailed(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+impl std::error::Error for TrashProjectError {}
+
+fn validate_project_dir_for_deletion(
+    base_dir: &Path,
+    project_dir: &Path,
+) -> Result<PathBuf, TrashProjectError> {
+    if !base_dir.is_dir() {
+        return Err(TrashProjectError::InvalidTarget(format!(
+            "Solution design base directory does not exist: {}",
+            base_dir.display()
+        )));
+    }
+
+    let meta = match std::fs::symlink_metadata(project_dir) {
+        Ok(m) => m,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(TrashProjectError::NotFound(project_dir.to_path_buf()));
+        }
+        Err(err) => {
+            return Err(TrashProjectError::InvalidTarget(format!(
+                "Unable to inspect project directory {}: {err}",
+                project_dir.display()
+            )));
+        }
+    };
+
+    if meta.file_type().is_symlink() {
+        return Err(TrashProjectError::InvalidTarget(format!(
+            "Refusing to delete symlinked project directory: {}",
+            project_dir.display()
+        )));
+    }
+    if !meta.is_dir() {
+        return Err(TrashProjectError::InvalidTarget(format!(
+            "Project path is not a directory: {}",
+            project_dir.display()
+        )));
+    }
+
+    let canon_base = std::fs::canonicalize(base_dir).map_err(|err| {
+        TrashProjectError::InvalidTarget(format!(
+            "Failed to resolve base directory {}: {err}",
+            base_dir.display()
+        ))
+    })?;
+    let canon_project = std::fs::canonicalize(project_dir).map_err(|err| {
+        TrashProjectError::InvalidTarget(format!(
+            "Failed to resolve project directory {}: {err}",
+            project_dir.display()
+        ))
+    })?;
+
+    if canon_project == canon_base || canon_project.parent() != Some(canon_base.as_path()) {
+        return Err(TrashProjectError::InvalidTarget(format!(
+            "Refusing to delete directory outside the Solution Design base directory: {}",
+            project_dir.display()
+        )));
+    }
+
+    if !canon_project.join(METADATA_FILE_NAME).is_file() {
+        return Err(TrashProjectError::InvalidTarget(format!(
+            "Refusing to delete directory without {METADATA_FILE_NAME}: {}",
+            project_dir.display()
+        )));
+    }
+
+    Ok(canon_project)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn move_dir_to_os_trash(dir: &Path) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::{NSFileManager, NSString, NSURL};
+
+        let dir_str = dir
+            .to_str()
+            .context("Project directory path is not valid UTF-8")?;
+        let ns_path = NSString::from_str(dir_str);
+        let url = NSURL::fileURLWithPath_isDirectory(&ns_path, true);
+        let fm = NSFileManager::defaultManager();
+        fm.trashItemAtURL_resultingItemURL_error(&url, None)
+            .map_err(|err| anyhow::anyhow!("{}", err.localizedDescription()))?;
+        if dir.exists() {
+            anyhow::bail!(
+                "Directory still exists after moving to Trash: {}",
+                dir.display()
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt as _;
+
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let clean_path = strip_windows_verbatim_prefix(dir);
+        let script = "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:STITCH_TRASH_PATH, [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs, [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin, [Microsoft.VisualBasic.FileIO.UICancelOption]::ThrowException)";
+
+        let output = std::process::Command::new("powershell.exe")
+            .creation_flags(CREATE_NO_WINDOW)
+            .env("STITCH_TRASH_PATH", &clean_path)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ])
+            .output()
+            .with_context(|| format!("Failed to invoke PowerShell to move {} to Recycle Bin", clean_path.display()))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let detail = if !stderr.is_empty() { stderr } else { stdout };
+            anyhow::bail!(
+                "Recycle Bin move failed ({}): {}",
+                output.status,
+                if detail.is_empty() {
+                    "unknown error".to_string()
+                } else {
+                    detail
+                }
+            );
+        }
+
+        if dir.exists() {
+            anyhow::bail!(
+                "Directory still exists after moving to Recycle Bin: {}",
+                clean_path.display()
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        let mut errors = Vec::new();
+        let candidates: [(&str, &[&str]); 3] = [
+            ("gio", &["trash", "--"]),
+            ("trash-put", &["--"]),
+            ("kioclient5", &["move"]),
+        ];
+
+        for (bin, prefix_args) in candidates {
+            let mut cmd = std::process::Command::new(bin);
+            cmd.args(prefix_args).arg(dir);
+            if bin == "kioclient5" {
+                cmd.arg("trash:/");
+            }
+            match cmd.output() {
+                Ok(out) if out.status.success() && !dir.exists() => return Ok(()),
+                Ok(out) => {
+                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    let detail = if stderr.is_empty() {
+                        format!("exit {}", out.status)
+                    } else {
+                        stderr
+                    };
+                    errors.push(format!("{bin}: {detail}"));
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    errors.push(format!("{bin}: not installed"));
+                }
+                Err(err) => {
+                    errors.push(format!("{bin}: {err}"));
+                }
+            }
+        }
+
+        anyhow::bail!("No working OS trash utility found ({})", errors.join("; "))
+    }
+}
+
+/// Validates that `project_dir` is a direct Stitch project child of `base_dir` and moves it
+/// to the OS Trash / Recycle Bin.
+pub fn trash_project(base_dir: &Path, project_dir: &Path) -> Result<(), TrashProjectError> {
+    let validated = validate_project_dir_for_deletion(base_dir, project_dir)?;
+    move_dir_to_os_trash(&validated).map_err(|err| TrashProjectError::TrashFailed(err.to_string()))
+}
+
+/// Validates that `project_dir` is a direct Stitch project child of `base_dir` and permanently
+/// removes it from disk.
+pub fn delete_project_permanently(
+    base_dir: &Path,
+    project_dir: &Path,
+) -> Result<(), TrashProjectError> {
+    let validated = validate_project_dir_for_deletion(base_dir, project_dir)?;
+    std::fs::remove_dir_all(&validated).map_err(|err| {
+        TrashProjectError::TrashFailed(format!(
+            "Failed to permanently delete {}: {err}",
+            validated.display()
+        ))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1283,5 +1527,91 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn delete_project_permanently_removes_valid_project_and_rejects_unsafe_targets() {
+        let base = temp_dir("delete-project");
+        let outside = temp_dir("delete-outside");
+        std::fs::create_dir_all(&outside).expect("outside dir");
+
+        let p1 = create_project(&base, "Alpha Service", "ctx").expect("p1");
+        std::fs::write(p1.dir.join("README.md"), "# Alpha").expect("readme");
+        let p2 = create_project(&base, "Beta Service", "ctx").expect("p2");
+
+        // Rejects deleting base_dir itself.
+        assert!(matches!(
+            delete_project_permanently(&base, &base),
+            Err(TrashProjectError::InvalidTarget(_))
+        ));
+
+        // Rejects deleting a directory outside base_dir.
+        std::fs::write(outside.join(METADATA_FILE_NAME), "{}").expect("outside meta");
+        assert!(matches!(
+            delete_project_permanently(&base, &outside),
+            Err(TrashProjectError::InvalidTarget(_))
+        ));
+
+        // Rejects deleting a directory inside base_dir that lacks .stitch.json.
+        let non_project = base.join("not-a-project");
+        std::fs::create_dir_all(&non_project).expect("non_project");
+        assert!(matches!(
+            delete_project_permanently(&base, &non_project),
+            Err(TrashProjectError::InvalidTarget(_))
+        ));
+
+        // Rejects nested subdirectory inside a valid project.
+        let nested = p1.dir.join("nested");
+        std::fs::create_dir_all(&nested).expect("nested");
+        std::fs::write(nested.join(METADATA_FILE_NAME), "{}").expect("nested meta");
+        assert!(matches!(
+            delete_project_permanently(&base, &nested),
+            Err(TrashProjectError::InvalidTarget(_))
+        ));
+
+        // Rejects symlinked project directories.
+        #[cfg(unix)]
+        {
+            let link_path = base.join("symlink-project");
+            std::os::unix::fs::symlink(&outside, &link_path).expect("symlink");
+            assert!(matches!(
+                delete_project_permanently(&base, &link_path),
+                Err(TrashProjectError::InvalidTarget(_))
+            ));
+            let _ = std::fs::remove_file(&link_path);
+        }
+
+        // Valid deletion removes directory and updates list_projects.
+        delete_project_permanently(&base, &p1.dir).expect("delete p1");
+        assert!(!p1.dir.exists());
+
+        // Missing directory returns NotFound.
+        assert!(matches!(
+            delete_project_permanently(&base, &p1.dir),
+            Err(TrashProjectError::NotFound(_))
+        ));
+
+        let remaining = list_projects(&base).expect("list remaining");
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].dir, p2.dir);
+
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_normalizes_drive_and_unc_paths() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\C:\Users\dev\proj")),
+            PathBuf::from(r"C:\Users\dev\proj")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\UNC\server\share\proj")),
+            PathBuf::from(r"\\server\share\proj")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new("/tmp/stitch/proj")),
+            PathBuf::from("/tmp/stitch/proj")
+        );
     }
 }
