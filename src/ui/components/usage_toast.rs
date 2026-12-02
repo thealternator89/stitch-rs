@@ -97,7 +97,7 @@ pub fn format_multiplier(multiplier: Option<f64>) -> String {
     }
 }
 
-/// Renders the floating bottom-right **`UsageStatsToast`** shown after a tool generation run finishes.
+/// Renders the floating top-right **`UsageStatsToast`** shown after a tool generation run finishes.
 pub fn render_usage_stats_toast(
     data: &UsageToastData,
     on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
@@ -113,10 +113,7 @@ pub fn render_usage_stats_toast(
     let output_tokens = format_token_count(data.usage.output_tokens);
     let cache_pct = data.cache_hit_percent();
 
-    let header_title = match data.context_reference.as_deref().filter(|s| !s.is_empty()) {
-        Some(ctx_ref) => format!("{} • {ctx_ref}", data.tool_name),
-        None => data.tool_name.clone(),
-    };
+    let header_title = data.tool_name.clone();
 
     let data_for_modal = data.clone();
     let on_dismiss = Rc::new(on_dismiss);

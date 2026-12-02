@@ -541,8 +541,12 @@ impl Render for WorkspaceShell {
                                             }
                                         }))
                                         .absolute()
-                                        .bottom_4()
+                                        .top_4()
                                         .right_4()
+                                        .occlude()
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation();
+                                        })
                                         .child(render_usage_stats_toast(
                                             &toast,
                                             move |_, cx| {
