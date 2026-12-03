@@ -166,11 +166,19 @@ enum FeedItem {
 
 #[derive(Debug, Clone)]
 enum RetryableTurn {
-    Start(DesignStartRequest),
+    Start(Box<DesignStartRequest>),
     Answer {
         prompt: String,
         is_pause_save: bool,
     },
+}
+
+struct SessionCompletePayload {
+    file: Option<String>,
+    summary: Option<String>,
+    project_summary: Option<String>,
+    areas: Vec<crate::features::solution_designer::storage::ReportedArea>,
+    is_partial: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -485,8 +493,8 @@ impl SolutionDesignerView {
         let app_state = self.app_state.clone();
         window
             .spawn(cx, async move |cx| {
-                if let Ok(Ok(Some(paths))) = receiver.await {
-                    if let Some(selected) = paths.into_iter().next() {
+                if let Ok(Ok(Some(paths))) = receiver.await
+                    && let Some(selected) = paths.into_iter().next() {
                         let _ = cx.update(|_, cx| {
                             app_state.update(cx, |state, cx| {
                                 state.settings.solution_design_base_dir = Some(selected);
@@ -499,7 +507,6 @@ impl SolutionDesignerView {
                             });
                         });
                     }
-                }
             })
             .detach();
     }
@@ -1577,7 +1584,7 @@ impl SolutionDesignerView {
         self.pending_pause_save = false;
         self.close_session_after_turn = false;
         self.last_agent_doc_snapshot = None;
-        self.last_retry_turn = Some(RetryableTurn::Start(req.clone()));
+        self.last_retry_turn = Some(RetryableTurn::Start(Box::new(req.clone())));
         self.session_run_id = self.session_run_id.wrapping_add(1);
         let run_id = self.session_run_id;
 
@@ -1966,11 +1973,13 @@ impl SolutionDesignerView {
                             is_partial,
                         } => {
                             this.handle_session_complete(
-                                file,
-                                summary,
-                                project_summary,
-                                areas,
-                                is_partial,
+                                SessionCompletePayload {
+                                    file,
+                                    summary,
+                                    project_summary,
+                                    areas,
+                                    is_partial,
+                                },
                                 window,
                                 cx,
                             );
@@ -2110,7 +2119,7 @@ impl SolutionDesignerView {
                                         .clone()
                                         .unwrap_or(ActiveSessionContext::GroundRules);
                                     this.stop_active_session_only(cx);
-                                    this.begin_session_stream(ctx_kind, req, window, cx);
+                                    this.begin_session_stream(ctx_kind, *req, window, cx);
                                 }
                                 Some(RetryableTurn::Answer {
                                     prompt: prompt_text,
@@ -2137,14 +2146,17 @@ impl SolutionDesignerView {
 
     fn handle_session_complete(
         &mut self,
-        file: Option<String>,
-        summary: Option<String>,
-        project_summary: Option<String>,
-        areas: Vec<crate::features::solution_designer::storage::ReportedArea>,
-        is_partial: bool,
+        payload: SessionCompletePayload,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let SessionCompletePayload {
+            file,
+            summary,
+            project_summary,
+            areas,
+            is_partial,
+        } = payload;
         let Some(mut project) = self.active_project.take() else {
             return;
         };
@@ -2404,18 +2416,16 @@ impl SolutionDesignerView {
             self.is_waiting_for_user = snapshot.is_waiting_for_user;
             self.current_suggestions = snapshot.suggestions;
             self.validation_error = None;
-            if let Some(draft) = snapshot.draft_reply {
-                if self.reply_input.read(cx).value().trim().is_empty() {
+            if let Some(draft) = snapshot.draft_reply
+                && self.reply_input.read(cx).value().trim().is_empty() {
                     self.reply_input
                         .update(cx, |input, cx| input.set_value(draft, window, cx));
                 }
-            }
-            if let Some(draft) = snapshot.draft_refinement {
-                if self.refinement_input.read(cx).value().trim().is_empty() {
+            if let Some(draft) = snapshot.draft_refinement
+                && self.refinement_input.read(cx).value().trim().is_empty() {
                     self.refinement_input
                         .update(cx, |input, cx| input.set_value(draft, window, cx));
                 }
-            }
             self.is_refining = false;
             self.status_notice = Some(if snapshot.stage == WorkspaceStage::Viewing {
                 "Refinement cancelled — previous document kept.".to_string()
@@ -2533,7 +2543,7 @@ impl SolutionDesignerView {
         let view = cx.entity();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = view.update(cx, |this, cx| {
+            view.update(cx, |this, cx| {
                 if this.copy_generation == copy_gen {
                     this.copied = false;
                     cx.notify();
@@ -3144,12 +3154,11 @@ impl SolutionDesignerView {
                                     .icon(Icon::new(LucideIcon::FolderOpen).xsmall())
                                     .label("Open Folder")
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        if let Some(proj) = this.active_project.as_ref() {
-                                            if let Err(err) = open_directory_in_os(&proj.dir) {
+                                        if let Some(proj) = this.active_project.as_ref()
+                                            && let Err(err) = open_directory_in_os(&proj.dir) {
                                                 this.validation_error = Some(err.to_string());
                                                 cx.notify();
                                             }
-                                        }
                                     })),
                             )
                             .child(
@@ -4946,6 +4955,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(clippy::reversed_empty_ranges)]
     fn line_selection_from_rope_handles_empty_single_and_multiline_ranges() {
         let empty = Rope::from("");
         assert_eq!(line_selection_from_rope(&empty, 0..0), None);
@@ -4979,6 +4989,7 @@ mod tests {
         );
 
         // Reversed and out-of-bounds range
+        
         assert_eq!(
             line_selection_from_rope(&rope, 999..12),
             LineSelection::new(2, 3)

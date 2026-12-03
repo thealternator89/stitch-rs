@@ -163,8 +163,8 @@ impl TShirtEstimatorView {
         let view = cx.entity();
         window
             .spawn(cx, async move |cx| {
-                if let Ok(Ok(Some(paths))) = receiver.await {
-                    if let Some(selected) = paths.into_iter().next() {
+                if let Ok(Ok(Some(paths))) = receiver.await
+                    && let Some(selected) = paths.into_iter().next() {
                         let _ = cx.update(|window, cx| {
                             view.update(cx, |this, cx| {
                                 let path_str = selected.to_string_lossy().to_string();
@@ -177,7 +177,6 @@ impl TShirtEstimatorView {
                             });
                         });
                     }
-                }
             })
             .detach();
     }
@@ -483,7 +482,7 @@ impl TShirtEstimatorView {
         let view = cx.entity();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = view.update(cx, |this, cx| {
+            view.update(cx, |this, cx| {
                 if this.copy_generation == copy_gen {
                     this.copied = false;
                     cx.notify();

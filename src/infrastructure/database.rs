@@ -330,15 +330,13 @@ impl UsageDatabase {
     /// Opens a SQLite database at the specified `path` (or `":memory:"` for tests).
     pub fn open(path: impl AsRef<Path>) -> anyhow::Result<Self> {
         let db_path = path.as_ref().to_path_buf();
-        if db_path != Path::new(":memory:") {
-            if let Some(parent) = db_path.parent() {
-                if !parent.as_os_str().is_empty() {
+        if db_path != Path::new(":memory:")
+            && let Some(parent) = db_path.parent()
+                && !parent.as_os_str().is_empty() {
                     std::fs::create_dir_all(parent).with_context(|| {
                         format!("failed to create database directory {}", parent.display())
                     })?;
                 }
-            }
-        }
 
         let conn = SqliteConn::open(&db_path)?;
         conn.execute_batch(

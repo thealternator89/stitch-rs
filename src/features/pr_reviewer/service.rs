@@ -150,13 +150,13 @@ pub enum PrCriticStreamEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParsedReviewLine {
     Status(String),
-    Comment(ReviewComment),
+    Comment(Box<ReviewComment>),
 }
 
 /// Verifies `selected` is inside a Git repository and normalizes it to the repository top-level root.
 pub async fn verify_repo_path(git: &GitService, selected: &Path) -> VerifiedRepoPath {
-    if git.check_git_repo(selected).await {
-        if let Ok(root) = git.get_repo_root(selected).await {
+    if git.check_git_repo(selected).await
+        && let Ok(root) = git.get_repo_root(selected).await {
             let differs = match (
                 std::fs::canonicalize(selected),
                 std::fs::canonicalize(&root),
@@ -169,7 +169,6 @@ pub async fn verify_repo_path(git: &GitService, selected: &Path) -> VerifiedRepo
                 was_modified: differs,
             };
         }
-    }
     VerifiedRepoPath {
         path: selected.to_path_buf(),
         was_modified: false,
@@ -226,16 +225,14 @@ pub fn filter_phase_files(
         .iter()
         .filter(|file| {
             let normalized = file.path.replace('\\', "/");
-            if let Some(ref inc) = include_set {
-                if !inc.is_match(&normalized) {
+            if let Some(ref inc) = include_set
+                && !inc.is_match(&normalized) {
                     return false;
                 }
-            }
-            if let Some(ref exc) = exclude_set {
-                if exc.is_match(&normalized) {
+            if let Some(ref exc) = exclude_set
+                && exc.is_match(&normalized) {
                     return false;
                 }
-            }
             true
         })
         .cloned()
@@ -352,7 +349,7 @@ pub fn parse_review_jsonl_line(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())?
                 .to_string();
-            Some(ParsedReviewLine::Comment(ReviewComment {
+            Some(ParsedReviewLine::Comment(Box::new(ReviewComment {
                 id: comment_id.to_string(),
                 comment_type: ReviewCommentType::General,
                 file: None,
@@ -367,7 +364,7 @@ pub fn parse_review_jsonl_line(
                 reason: None,
                 thread_id: None,
                 merged_from_indices: None,
-            }))
+            })))
         }
         "line" => {
             let comment = val
@@ -399,7 +396,7 @@ pub fn parse_review_jsonl_line(
                 _ => None,
             };
 
-            Some(ParsedReviewLine::Comment(ReviewComment {
+            Some(ParsedReviewLine::Comment(Box::new(ReviewComment {
                 id: comment_id.to_string(),
                 comment_type: ReviewCommentType::Line,
                 file,
@@ -414,7 +411,7 @@ pub fn parse_review_jsonl_line(
                 reason: None,
                 thread_id: None,
                 merged_from_indices: None,
-            }))
+            })))
         }
         _ => None,
     }
@@ -536,11 +533,10 @@ pub fn apply_critic_decisions(
                         original.code_lines.clone()
                     };
 
-                    if !is_general {
-                        if let (Some(repo), Some(tf), Some(tl)) =
+                    if !is_general
+                        && let (Some(repo), Some(tf), Some(tl)) =
                             (effective_repo_path, target_file.as_deref(), target_line)
-                        {
-                            if target_file != original.file || target_line != original.line {
+                            && (target_file != original.file || target_line != original.line) {
                                 let ctx_size = original.context.unwrap_or(5);
                                 if let Some(extracted) =
                                     extract_file_context(repo, tf, tl, ctx_size)
@@ -548,8 +544,6 @@ pub fn apply_critic_decisions(
                                     code_lines = Some(extracted);
                                 }
                             }
-                        }
-                    }
 
                     critiqued.push(ReviewComment {
                         id: next_id(),
@@ -663,18 +657,15 @@ pub fn apply_critic_decisions(
                     first.code_lines.clone()
                 };
 
-                if !is_general {
-                    if let (Some(repo), Some(tf), Some(tl)) =
+                if !is_general
+                    && let (Some(repo), Some(tf), Some(tl)) =
                         (effective_repo_path, target_file.as_deref(), target_line)
-                    {
-                        if target_file != first.file || target_line != first.line {
+                        && (target_file != first.file || target_line != first.line) {
                             let ctx_size = first.context.unwrap_or(5);
                             if let Some(extracted) = extract_file_context(repo, tf, tl, ctx_size) {
                                 code_lines = Some(extracted);
                             }
                         }
-                    }
-                }
 
                 critiqued.push(ReviewComment {
                     id: next_id(),
@@ -783,16 +774,14 @@ pub(crate) fn pr_lookup_identifier<'a>(
     pr: &'a PrMetadata,
     explicit_pr_url_or_id: Option<&'a str>,
 ) -> &'a str {
-    if let Some(explicit) = explicit_pr_url_or_id.map(str::trim).filter(|s| !s.is_empty()) {
-        if provider.parse_pr_url(explicit).is_some() {
+    if let Some(explicit) = explicit_pr_url_or_id.map(str::trim).filter(|s| !s.is_empty())
+        && provider.parse_pr_url(explicit).is_some() {
             return explicit;
         }
-    }
-    if let Some(url) = pr.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        if provider.parse_pr_url(url).is_some() {
+    if let Some(url) = pr.url.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        && provider.parse_pr_url(url).is_some() {
             return url;
         }
-    }
     let id = pr.id.trim();
     if !id.is_empty() {
         return id;
@@ -915,16 +904,13 @@ impl PrReviewerService {
             on_status("Checking repository remote...".to_string());
             if let (Some(provider), Some(remote_url)) =
                 (code_provider, self.git.get_remote_url(&repo_root).await)
-            {
-                if let Some(parsed_remote) = provider.parse_remote_url(&remote_url) {
-                    if !parsed_remote.repo_name.eq_ignore_ascii_case(expected) {
+                && let Some(parsed_remote) = provider.parse_remote_url(&remote_url)
+                    && !parsed_remote.repo_name.eq_ignore_ascii_case(expected) {
                         return Err(CheckoutError::Other(format!(
                             "The selected repository \"{}\" does not match the Pull Request repository \"{}\".",
                             parsed_remote.repo_name, expected
                         )));
                     }
-                }
-            }
         }
 
         // Restore any previously checked-out ref or remove any stale worktree for this repo first.
@@ -936,8 +922,8 @@ impl PrReviewerService {
             return Err(CheckoutError::Cancelled);
         }
 
-        if settings.git_worktree_enabled {
-            if let Some(base_dir) = settings.git_worktree_base_dir.clone() {
+        if settings.git_worktree_enabled
+            && let Some(base_dir) = settings.git_worktree_base_dir.clone() {
                 if !base_dir.exists() {
                     std::fs::create_dir_all(&base_dir).map_err(|err| {
                         CheckoutError::Other(format!(
@@ -999,7 +985,6 @@ impl PrReviewerService {
                     using_worktree: true,
                 });
             }
-        }
 
         on_status("Checking working tree status...".to_string());
         if self.git.has_uncommitted_changes(&repo_root).await {
@@ -1079,14 +1064,13 @@ impl PrReviewerService {
                 .or_else(|| map.remove(repo_path))
                 .or_else(|| map.remove(&repo_root))
         };
-        if let Some(original_ref) = prev_ref {
-            if let Err(err) = self.git.restore_ref(&repo_root, &original_ref).await {
+        if let Some(original_ref) = prev_ref
+            && let Err(err) = self.git.restore_ref(&repo_root, &original_ref).await {
                 // Re-insert so the user can retry restoring once changes are cleaned up.
                 let mut map = self.active_checkouts.lock().await;
                 map.insert(repo_key, original_ref);
                 return Err(err);
             }
-        }
 
         Ok(())
     }
@@ -1518,6 +1502,7 @@ impl PrReviewerService {
                                         });
                                     }
                                     Some(ParsedReviewLine::Comment(comment)) => {
+                                        let comment = *comment;
                                         phase_comments.push(comment.clone());
                                         let _ = tx.send(PrReviewStreamEvent::Comment(comment));
                                     }
@@ -1632,8 +1617,7 @@ impl PrReviewerService {
         if request.comment_type == ReviewCommentType::Line
             && request.thread_id.is_none()
             && request.line_length.is_none()
-        {
-            if let (Some(file), Some(line)) = (
+            && let (Some(file), Some(line)) = (
                 request
                     .file
                     .as_deref()
@@ -1648,7 +1632,6 @@ impl PrReviewerService {
                     enriched_request = Some(cloned);
                 }
             }
-        }
 
         let effective_request = enriched_request.as_ref().unwrap_or(request);
         provider
@@ -2197,8 +2180,10 @@ mod tests {
             ));
             let copilot = Arc::new(CopilotService::new(auth));
             let service = PrReviewerService::new(git, copilot);
-            let mut settings = AppSettings::default();
-            settings.git_worktree_enabled = false;
+            let settings = AppSettings {
+                git_worktree_enabled: false,
+                ..AppSettings::default()
+            };
 
             // 1. Pre-cancelled returns Cancelled immediately.
             let (_tx, rx) = watch::channel(true);

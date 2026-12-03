@@ -296,7 +296,7 @@ impl UsageHistoryView {
             let view = cx.entity();
             cx.spawn(async move |_, cx| {
                 cx.background_executor().timer(Duration::from_secs(3)).await;
-                let _ = view.update(cx, |this, cx| {
+                view.update(cx, |this, cx| {
                     if this.confirming_clear && this.clear_confirm_gen == confirm_gen {
                         this.confirming_clear = false;
                         cx.notify();

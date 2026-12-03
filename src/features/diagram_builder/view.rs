@@ -77,7 +77,7 @@ struct FailedValidation {
 
 #[derive(Debug, Clone)]
 enum RetryableTurn {
-    Start(DiagramStartRequest),
+    Start(Box<DiagramStartRequest>),
     Change {
         prompt: String,
         current_mermaid: Option<String>,
@@ -301,8 +301,8 @@ impl DiagramBuilderView {
         let view = cx.entity();
         window
             .spawn(cx, async move |cx| {
-                if let Ok(Ok(Some(paths))) = receiver.await {
-                    if let Some(selected) = paths.into_iter().next() {
+                if let Ok(Ok(Some(paths))) = receiver.await
+                    && let Some(selected) = paths.into_iter().next() {
                         let _ = cx.update(|window, cx| {
                             view.update(cx, |this, cx| {
                                 let path_str = selected.to_string_lossy().to_string();
@@ -314,7 +314,6 @@ impl DiagramBuilderView {
                             });
                         });
                     }
-                }
             })
             .detach();
     }
@@ -383,7 +382,7 @@ impl DiagramBuilderView {
         self.panel_mode = DiagramPanelMode::Diagram;
         self.push_user_prompt(description, cx);
         self.is_generating = true;
-        self.last_retry_turn = Some(RetryableTurn::Start(req.clone()));
+        self.last_retry_turn = Some(RetryableTurn::Start(Box::new(req.clone())));
         self.session_run_id = self.session_run_id.wrapping_add(1);
         let run_id = self.session_run_id;
 
@@ -677,7 +676,7 @@ impl DiagramBuilderView {
                                         Some("Generating Mermaid diagram...".to_string()),
                                         cx,
                                     );
-                                    let rx = this.service.start(req);
+                                    let rx = this.service.start(*req);
                                     let view = cx.entity();
                                     let app_state = this.app_state.clone();
                                     window
@@ -817,7 +816,7 @@ impl DiagramBuilderView {
         let view = cx.entity();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(Duration::from_secs(3)).await;
-            let _ = view.update(cx, |this, cx| {
+            view.update(cx, |this, cx| {
                 if this.feedback_generation == gen_id {
                     this.feedback_notice = None;
                     cx.notify();
@@ -911,12 +910,11 @@ impl DiagramBuilderView {
             self.feed.truncate(snapshot.feed_len);
             self.failed_validation = snapshot.failed_validation;
             self.showing_broken_source = false;
-            if let Some(draft) = snapshot.draft_change {
-                if self.change_input.read(cx).value().trim().is_empty() {
+            if let Some(draft) = snapshot.draft_change
+                && self.change_input.read(cx).value().trim().is_empty() {
                     self.change_input
                         .update(cx, |input, cx| input.set_value(draft, window, cx));
                 }
-            }
             self.status_notice = Some("Turn cancelled — reverted to the previous turn.".to_string());
             self.feed_scroll_handle.scroll_to_bottom();
         } else {

@@ -591,18 +591,16 @@ impl IncidentReportAssistantView {
             self.current_suggestions = snapshot.suggestions;
             self.current_question_required = snapshot.question_required;
             self.validation_error = None;
-            if let Some(draft) = snapshot.draft_reply {
-                if self.reply_input.read(cx).value().trim().is_empty() {
+            if let Some(draft) = snapshot.draft_reply
+                && self.reply_input.read(cx).value().trim().is_empty() {
                     self.reply_input
                         .update(cx, |input, cx| input.set_value(draft, window, cx));
                 }
-            }
-            if let Some(draft) = snapshot.draft_refinement {
-                if self.refinement_input.read(cx).value().trim().is_empty() {
+            if let Some(draft) = snapshot.draft_refinement
+                && self.refinement_input.read(cx).value().trim().is_empty() {
                     self.refinement_input
                         .update(cx, |input, cx| input.set_value(draft, window, cx));
                 }
-            }
             self.is_refining = false;
             self.status_notice = Some(if snapshot.stage == Stage::ReportReady {
                 "Refinement cancelled — previous incident report kept.".to_string()
@@ -751,7 +749,7 @@ impl IncidentReportAssistantView {
         let view = cx.entity();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = view.update(cx, |this, cx| {
+            view.update(cx, |this, cx| {
                 if this.copy_generation == copy_gen {
                     this.copied = false;
                     cx.notify();

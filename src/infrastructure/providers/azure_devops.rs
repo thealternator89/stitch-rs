@@ -515,8 +515,8 @@ fn percent_decode(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(h), Some(l)) = (
+        if bytes[i] == b'%' && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (
                 (bytes[i + 1] as char).to_digit(16),
                 (bytes[i + 2] as char).to_digit(16),
             ) {
@@ -524,7 +524,6 @@ fn percent_decode(input: &str) -> String {
                 i += 3;
                 continue;
             }
-        }
         out.push(bytes[i]);
         i += 1;
     }
@@ -579,8 +578,8 @@ pub(crate) fn build_ado_pr_thread_payload(comment: &PostPrCommentRequest) -> ser
         "status": 1
     });
 
-    if comment.comment_type == ReviewCommentType::Line {
-        if let (Some(raw_file), Some(line)) = (
+    if comment.comment_type == ReviewCommentType::Line
+        && let (Some(raw_file), Some(line)) = (
             comment
                 .file
                 .as_deref()
@@ -610,7 +609,6 @@ pub(crate) fn build_ado_pr_thread_payload(comment: &PostPrCommentRequest) -> ser
                 }
             });
         }
-    }
 
     thread
 }
@@ -802,8 +800,8 @@ impl CodeReviewProvider for AzureDevOpsCodeReviewClient {
                     pr_number,
                 });
             }
-        } else if let Some(org_prefix) = host.strip_suffix(".visualstudio.com") {
-            if !org_prefix.is_empty() {
+        } else if let Some(org_prefix) = host.strip_suffix(".visualstudio.com")
+            && !org_prefix.is_empty() {
                 let segs = if raw_segments
                     .first()
                     .is_some_and(|s| s.eq_ignore_ascii_case("defaultcollection"))
@@ -825,7 +823,6 @@ impl CodeReviewProvider for AzureDevOpsCodeReviewClient {
                     });
                 }
             }
-        }
 
         None
     }
@@ -865,8 +862,8 @@ impl CodeReviewProvider for AzureDevOpsCodeReviewClient {
                     repo_name: strip_git_suffix(&raw_segments[3]),
                 });
             }
-        } else if let Some(org_prefix) = host.strip_suffix(".visualstudio.com") {
-            if !org_prefix.is_empty() {
+        } else if let Some(org_prefix) = host.strip_suffix(".visualstudio.com")
+            && !org_prefix.is_empty() {
                 let segs = if raw_segments
                     .first()
                     .is_some_and(|s| s.eq_ignore_ascii_case("defaultcollection"))
@@ -883,7 +880,6 @@ impl CodeReviewProvider for AzureDevOpsCodeReviewClient {
                     });
                 }
             }
-        }
 
         None
     }

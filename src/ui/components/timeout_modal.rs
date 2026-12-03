@@ -5,6 +5,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{App, ParentElement as _, Styled as _, Window, div, hsla, px};
 
+type RetryCallback = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// Opens a modal notifying the user that a Copilot streaming request hit its inactivity timeout.
 pub fn open_timeout_modal(
     tool_name: &'static str,
@@ -13,7 +15,7 @@ pub fn open_timeout_modal(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let on_retry: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(on_retry);
+    let on_retry: RetryCallback = Rc::new(on_retry);
 
     window.open_dialog(cx, move |dialog, _window, cx| {
         let theme = cx.theme();

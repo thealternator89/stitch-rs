@@ -832,11 +832,10 @@ pub fn resolve_effective_parallelism(
         return 1;
     }
     let limit = max_parallelism_limit(cpu_count);
-    if let Some(val) = preferred.or(settings_limit) {
-        if (1..=limit).contains(&val) {
+    if let Some(val) = preferred.or(settings_limit)
+        && (1..=limit).contains(&val) {
             return val;
         }
-    }
     default_parallelism(cpu_count)
 }
 

@@ -124,11 +124,10 @@ pub fn merge_usage(cumulative: &mut CopilotUsage, turn: &CopilotUsage) {
         .cache_read_tokens
         .saturating_add(turn.cache_read_tokens);
     cumulative.cost += turn.cost;
-    if let Some(multiplier) = turn.multiplier.filter(|m| m.is_finite() && *m >= 0.0) {
-        if multiplier > 0.0 || cumulative.multiplier.is_none() {
+    if let Some(multiplier) = turn.multiplier.filter(|m| m.is_finite() && *m >= 0.0)
+        && (multiplier > 0.0 || cumulative.multiplier.is_none()) {
             cumulative.multiplier = Some(multiplier);
         }
-    }
     if let Some(model) = &turn.model {
         cumulative.model = Some(model.clone());
     }
@@ -334,11 +333,10 @@ impl StoryElaboratorService {
 
             let status_slot = Arc::clone(&current_tx_slot);
             let status_callback: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |status| {
-                if let Ok(guard) = status_slot.lock() {
-                    if let Some(turn_tx) = guard.as_ref() {
+                if let Ok(guard) = status_slot.lock()
+                    && let Some(turn_tx) = guard.as_ref() {
                         let _ = turn_tx.send(ElaborationStreamEvent::Status(status));
                     }
-                }
             });
 
             let (working_directory, available_tools) =

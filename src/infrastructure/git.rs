@@ -63,18 +63,15 @@ impl GitService {
 
     /// Fetches `origin <branch>` and returns `FETCH_HEAD` SHA, falling back to `<branch>` on offline/local errors.
     pub async fn fetch_branch_ref(&self, repo_root: &Path, branch: &str) -> String {
-        if let Ok(fetch_out) = Self::run_git(repo_root, &["fetch", "origin", branch]).await {
-            if fetch_out.status.success() {
-                if let Ok(rev_out) = Self::run_git(repo_root, &["rev-parse", "FETCH_HEAD"]).await {
-                    if rev_out.status.success() {
+        if let Ok(fetch_out) = Self::run_git(repo_root, &["fetch", "origin", branch]).await
+            && fetch_out.status.success()
+                && let Ok(rev_out) = Self::run_git(repo_root, &["rev-parse", "FETCH_HEAD"]).await
+                    && rev_out.status.success() {
                         let sha = String::from_utf8_lossy(&rev_out.stdout).trim().to_string();
                         if !sha.is_empty() {
                             return sha;
                         }
                     }
-                }
-            }
-        }
         branch.to_string()
     }
 
@@ -106,14 +103,13 @@ impl GitService {
 
     /// Resolves the current checked-out branch name, falling back to the commit SHA when detached.
     pub async fn get_current_ref(&self, repo_path: &Path) -> anyhow::Result<String> {
-        if let Ok(branch_out) = Self::run_git(repo_path, &["symbolic-ref", "--short", "-q", "HEAD"]).await {
-            if branch_out.status.success() {
+        if let Ok(branch_out) = Self::run_git(repo_path, &["symbolic-ref", "--short", "-q", "HEAD"]).await
+            && branch_out.status.success() {
                 let branch = String::from_utf8_lossy(&branch_out.stdout).trim().to_string();
                 if !branch.is_empty() {
                     return Ok(branch);
                 }
             }
-        }
 
         let sha_out = Self::run_git(repo_path, &["rev-parse", "HEAD"]).await?;
         if !sha_out.status.success() {
@@ -199,8 +195,8 @@ impl GitService {
 
     /// Detects merge commits (`> 1` parent) to diff against `HEAD~1`; otherwise uses `target_branch`.
     pub async fn get_diff_target(&self, repo_path: &Path, target_branch: &str) -> String {
-        if let Ok(out) = Self::run_git(repo_path, &["log", "-1", "--format=%P", "HEAD"]).await {
-            if out.status.success() {
+        if let Ok(out) = Self::run_git(repo_path, &["log", "-1", "--format=%P", "HEAD"]).await
+            && out.status.success() {
                 let count = String::from_utf8_lossy(&out.stdout)
                     .split_whitespace()
                     .count();
@@ -208,7 +204,6 @@ impl GitService {
                     return "HEAD~1".to_string();
                 }
             }
-        }
         target_branch.to_string()
     }
 

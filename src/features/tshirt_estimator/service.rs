@@ -137,8 +137,8 @@ async fn run_estimation_task(
     let mut effective_repo_path = req.repo_path.clone();
     let mut created_worktree: Option<(PathBuf, PathBuf)> = None;
 
-    if req.settings.git_worktree_enabled {
-        if let Some(base_dir) = req.settings.git_worktree_base_dir.clone() {
+    if req.settings.git_worktree_enabled
+        && let Some(base_dir) = req.settings.git_worktree_base_dir.clone() {
             if !git.check_git_repo(&req.repo_path).await {
                 return EstimationStreamEvent::Error(
                     "Git Worktree Support is enabled, but the selected path is not inside a Git repository."
@@ -217,7 +217,6 @@ async fn run_estimation_task(
             }
             effective_repo_path = candidate_path;
         }
-    }
 
     if *cancel_rx.borrow() {
         if let Some((root, wt)) = created_worktree {

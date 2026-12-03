@@ -203,13 +203,11 @@ impl DocumentationProvider for ConfluenceClient {
 
         if let Some(mut segments) = parsed.path_segments() {
             while let Some(seg) = segments.next() {
-                if seg == "pages" {
-                    if let Some(next) = segments.next() {
-                        if !next.is_empty() && next.chars().all(|c| c.is_ascii_digit()) {
+                if seg == "pages"
+                    && let Some(next) = segments.next()
+                        && !next.is_empty() && next.chars().all(|c| c.is_ascii_digit()) {
                             return Some(next.to_string());
                         }
-                    }
-                }
             }
         }
 

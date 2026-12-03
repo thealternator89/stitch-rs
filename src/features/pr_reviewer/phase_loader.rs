@@ -150,8 +150,8 @@ pub fn parse_frontmatter(content: &str) -> (HashMap<String, Vec<String>>, String
             continue;
         }
 
-        if let Some(after_dash) = trimmed.strip_prefix('-') {
-            if after_dash.is_empty() || after_dash.starts_with(char::is_whitespace) {
+        if let Some(after_dash) = trimmed.strip_prefix('-')
+            && (after_dash.is_empty() || after_dash.starts_with(char::is_whitespace)) {
                 if let Some(ref key) = current_key {
                     let item = unquote_yaml_value(after_dash);
                     if !item.is_empty() {
@@ -160,7 +160,6 @@ pub fn parse_frontmatter(content: &str) -> (HashMap<String, Vec<String>>, String
                 }
                 continue;
             }
-        }
 
         if let Some((raw_key, raw_val)) = raw_line.split_once(':') {
             let key = raw_key.trim().to_ascii_lowercase();
@@ -209,13 +208,12 @@ fn apply_template_file(
     if let (Ok(canon_tpl_dir), Ok(canon_candidate)) = (
         std::fs::canonicalize(templates_dir),
         std::fs::canonicalize(&candidate_path),
-    ) {
-        if !canon_candidate.starts_with(&canon_tpl_dir) {
+    )
+        && !canon_candidate.starts_with(&canon_tpl_dir) {
             return Err(format!(
                 "Directory traversal detected in template path: {template_name}"
             ));
         }
-    }
 
     let template_content = std::fs::read_to_string(&candidate_path).map_err(|err| {
         format!(

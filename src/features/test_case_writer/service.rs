@@ -175,12 +175,11 @@ async fn run_test_case_generation_task(
 
     let mut count = 0usize;
     let stream_res = CopilotService::send_and_collect_stream(&session, &prompt, cancel_rx, |ev| {
-        if let StreamEvent::JsonLine(line) = ev {
-            if let Some(tc) = parse_test_case_jsonl_line(&line) {
+        if let StreamEvent::JsonLine(line) = ev
+            && let Some(tc) = parse_test_case_jsonl_line(&line) {
                 count += 1;
                 let _ = tx.send(TestCaseGenerationStreamEvent::TestCase(tc));
             }
-        }
     })
     .await;
 

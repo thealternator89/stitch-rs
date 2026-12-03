@@ -42,12 +42,12 @@ fn validate_strict_semver(raw: &str) -> Result<String, String> {
         None => (stripped, None),
     };
 
-    if let Some(build_meta) = build {
-        if !build_meta.split('.').all(is_valid_build_ident) {
-            return Err(format!(
-                "invalid build metadata in '{raw}'; expected [0-9A-Za-z-]+ segments"
-            ));
-        }
+    if let Some(build_meta) = build
+        && !build_meta.split('.').all(is_valid_build_ident)
+    {
+        return Err(format!(
+            "invalid build metadata in '{raw}'; expected [0-9A-Za-z-]+ segments"
+        ));
     }
 
     let (core, prerelease) = match without_build.split_once('-') {
@@ -55,12 +55,12 @@ fn validate_strict_semver(raw: &str) -> Result<String, String> {
         None => (without_build, None),
     };
 
-    if let Some(pre) = prerelease {
-        if !pre.split('.').all(is_valid_prerelease_ident) {
-            return Err(format!(
-                "invalid prerelease identifier in '{raw}'; numeric segments must not have leading zeros"
-            ));
-        }
+    if let Some(pre) = prerelease
+        && !pre.split('.').all(is_valid_prerelease_ident)
+    {
+        return Err(format!(
+            "invalid prerelease identifier in '{raw}'; numeric segments must not have leading zeros"
+        ));
     }
 
     let parts: Vec<&str> = core.split('.').collect();

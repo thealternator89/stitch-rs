@@ -27,6 +27,14 @@ enum ConnectorFeedback {
     Error(String),
 }
 
+struct ConnectorCardSpec {
+    id_prefix: &'static str,
+    icon: LucideIcon,
+    name: &'static str,
+    is_configured: bool,
+    details: Vec<(&'static str, String)>,
+}
+
 #[derive(Clone)]
 struct SourceRoutingOption {
     value: String,
@@ -469,15 +477,18 @@ impl ConnectorsSettingsView {
 
     fn render_connector_card(
         &self,
-        id_prefix: &'static str,
-        icon: LucideIcon,
-        name: &'static str,
-        is_configured: bool,
-        details: Vec<(&'static str, String)>,
+        spec: ConnectorCardSpec,
         on_edit: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         on_disconnect: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let ConnectorCardSpec {
+            id_prefix,
+            icon,
+            name,
+            is_configured,
+            details,
+        } = spec;
         let theme = cx.theme();
         let green = hsla(152.0 / 360.0, 0.76, 0.40, 1.0);
 
@@ -731,31 +742,37 @@ impl Render for ConnectorsSettingsView {
                         v_flex()
                             .gap_3()
                             .child(self.render_connector_card(
-                                "azure",
-                                LucideIcon::Cloud,
-                                "Azure DevOps",
-                                azure_configured,
-                                azure_details,
+                                ConnectorCardSpec {
+                                    id_prefix: "azure",
+                                    icon: LucideIcon::Cloud,
+                                    name: "Azure DevOps",
+                                    is_configured: azure_configured,
+                                    details: azure_details,
+                                },
                                 |this, window, cx| this.open_azure_modal(window, cx),
                                 |this, cx| this.disconnect_azure(cx),
                                 cx,
                             ))
                             .child(self.render_connector_card(
-                                "atlassian",
-                                LucideIcon::BookOpen,
-                                "Atlassian Confluence",
-                                atlassian_configured,
-                                atlassian_details,
+                                ConnectorCardSpec {
+                                    id_prefix: "atlassian",
+                                    icon: LucideIcon::BookOpen,
+                                    name: "Atlassian Confluence",
+                                    is_configured: atlassian_configured,
+                                    details: atlassian_details,
+                                },
                                 |this, window, cx| this.open_atlassian_modal(window, cx),
                                 |this, cx| this.disconnect_atlassian(cx),
                                 cx,
                             ))
                             .child(self.render_connector_card(
-                                "github",
-                                LucideIcon::Github,
-                                "GitHub",
-                                github_configured,
-                                github_details,
+                                ConnectorCardSpec {
+                                    id_prefix: "github",
+                                    icon: LucideIcon::Github,
+                                    name: "GitHub",
+                                    is_configured: github_configured,
+                                    details: github_details,
+                                },
                                 |this, window, cx| this.open_github_modal(window, cx),
                                 |this, cx| this.disconnect_github(cx),
                                 cx,

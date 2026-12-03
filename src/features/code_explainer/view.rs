@@ -254,8 +254,8 @@ impl CodeExplainerView {
         let view = cx.entity();
         window
             .spawn(cx, async move |cx| {
-                if let Ok(Ok(Some(paths))) = receiver.await {
-                    if let Some(selected) = paths.into_iter().next() {
+                if let Ok(Ok(Some(paths))) = receiver.await
+                    && let Some(selected) = paths.into_iter().next() {
                         let _ = cx.update(|window, cx| {
                             view.update(cx, |this, cx| {
                                 let path_str = selected.to_string_lossy().to_string();
@@ -267,7 +267,6 @@ impl CodeExplainerView {
                             });
                         });
                     }
-                }
             })
             .detach();
     }
@@ -633,18 +632,16 @@ impl CodeExplainerView {
             self.is_waiting_for_user = snapshot.is_waiting_for_user;
             self.current_suggestions = snapshot.suggestions;
             self.validation_error = None;
-            if let Some(draft) = snapshot.draft_reply {
-                if self.reply_input.read(cx).value().trim().is_empty() {
+            if let Some(draft) = snapshot.draft_reply
+                && self.reply_input.read(cx).value().trim().is_empty() {
                     self.reply_input
                         .update(cx, |input, cx| input.set_value(draft, window, cx));
                 }
-            }
-            if let Some(draft) = snapshot.draft_refinement {
-                if self.refinement_input.read(cx).value().trim().is_empty() {
+            if let Some(draft) = snapshot.draft_refinement
+                && self.refinement_input.read(cx).value().trim().is_empty() {
                     self.refinement_input
                         .update(cx, |input, cx| input.set_value(draft, window, cx));
                 }
-            }
             self.is_refining = false;
             self.status_notice = Some(if snapshot.stage == Stage::DocReady {
                 "Refinement cancelled — previous documentation kept.".to_string()
@@ -791,7 +788,7 @@ impl CodeExplainerView {
         let view = cx.entity();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = view.update(cx, |this, cx| {
+            view.update(cx, |this, cx| {
                 if this.copy_generation == copy_gen {
                     this.copied = false;
                     cx.notify();

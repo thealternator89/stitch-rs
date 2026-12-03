@@ -440,8 +440,8 @@ impl SettingsView {
         let view = cx.entity();
         window
             .spawn(cx, async move |cx| {
-                if let Ok(Ok(Some(paths))) = receiver.await {
-                    if let Some(selected) = paths.into_iter().next() {
+                if let Ok(Ok(Some(paths))) = receiver.await
+                    && let Some(selected) = paths.into_iter().next() {
                         let _ = cx.update(|window, cx| {
                             view.update(cx, |this, cx| {
                                 let path_str = selected.to_string_lossy().to_string();
@@ -462,7 +462,6 @@ impl SettingsView {
                             });
                         });
                     }
-                }
             })
             .detach();
     }
@@ -518,8 +517,8 @@ impl SettingsView {
         let view = cx.entity();
         window
             .spawn(cx, async move |cx| {
-                if let Ok(Ok(Some(paths))) = receiver.await {
-                    if let Some(selected) = paths.into_iter().next() {
+                if let Ok(Ok(Some(paths))) = receiver.await
+                    && let Some(selected) = paths.into_iter().next() {
                         let _ = cx.update(|window, cx| {
                             view.update(cx, |this, cx| {
                                 let path_str = selected.to_string_lossy().to_string();
@@ -539,7 +538,6 @@ impl SettingsView {
                             });
                         });
                     }
-                }
             })
             .detach();
     }

@@ -385,13 +385,12 @@ impl StoryWriterView {
                 self.selected_page_id = Some(opt.id.clone());
                 self.validation_error = None;
                 self.status_notice = None;
-                if let Some(cached) = self.page_search_cache.get(&opt.id).cloned() {
-                    if !cached.body.is_empty() {
+                if let Some(cached) = self.page_search_cache.get(&opt.id).cloned()
+                    && !cached.body.is_empty() {
                         self.fetched_page = Some(cached);
                         cx.notify();
                         return;
                     }
-                }
                 self.fetch_page_by_id(&opt.id, window, cx);
             }
             AutocompleteEvent::DirectValueChanged(maybe_id) => {

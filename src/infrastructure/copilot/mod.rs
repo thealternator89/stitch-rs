@@ -122,23 +122,21 @@ impl TurnCancelSlot {
 
     /// Signals cancellation for the currently active turn, returning `true` if one was active.
     pub fn cancel_current(&self) -> bool {
-        if let Ok(guard) = self.active.lock() {
-            if let Some((_, tx)) = guard.as_ref() {
+        if let Ok(guard) = self.active.lock()
+            && let Some((_, tx)) = guard.as_ref() {
                 let _ = tx.send(true);
                 return true;
             }
-        }
         false
     }
 }
 
 impl Drop for TurnCancelGuard {
     fn drop(&mut self) {
-        if let Ok(mut guard) = self.slot.lock() {
-            if guard.as_ref().is_some_and(|(id, _)| *id == self.turn_id) {
+        if let Ok(mut guard) = self.slot.lock()
+            && guard.as_ref().is_some_and(|(id, _)| *id == self.turn_id) {
                 *guard = None;
             }
-        }
     }
 }
 
@@ -181,15 +179,14 @@ impl CopilotService {
 
         let has_explicit_cli_env =
             std::env::var_os("COPILOT_CLI_PATH").is_some_and(|value| !value.is_empty());
-        if !has_explicit_cli_env {
-            if let Some(program) = std::env::current_exe()
+        if !has_explicit_cli_env
+            && let Some(program) = std::env::current_exe()
                 .ok()
                 .as_deref()
                 .and_then(resolve_packaged_runtime_near_exe)
             {
                 options = options.with_program(CliProgram::Path(program));
             }
-        }
 
         if let Some(tok) = token {
             options = options.with_github_token(tok).with_use_logged_in_user(false);
@@ -216,11 +213,10 @@ impl CopilotService {
         }
 
         let mut guard = self.client_slot.lock().await;
-        if let Some(existing) = guard.as_ref() {
-            if existing.token == token {
+        if let Some(existing) = guard.as_ref()
+            && existing.token == token {
                 return Ok(existing.client.clone());
             }
-        }
 
         let options = Self::build_client_options(token.as_deref());
         let client = Client::start(options).await.map_err(|err| {
@@ -341,11 +337,10 @@ impl CopilotService {
 
         if !force_refresh {
             let cache = self.cached_models.lock().await;
-            if let Some((cached_token, models)) = cache.as_ref() {
-                if cached_token == &normalized_token {
+            if let Some((cached_token, models)) = cache.as_ref()
+                && cached_token == &normalized_token {
                     return Ok(models.clone());
                 }
-            }
         }
 
         let client = self.ensure_client(normalized_token.clone()).await?;
@@ -445,13 +440,12 @@ impl CopilotService {
             let _ = parse_resilient_jsonl(&buffer, |line| {
                 on_event(StreamEvent::JsonLine(line.to_string()));
             });
-        } else if !received_deltas {
-            if let Some(msg) = &last_assistant_message {
+        } else if !received_deltas
+            && let Some(msg) = &last_assistant_message {
                 let _ = parse_resilient_jsonl(msg, |line| {
                     on_event(StreamEvent::JsonLine(line.to_string()));
                 });
             }
-        }
 
         Ok(usage)
     }
@@ -671,11 +665,10 @@ where
                     Ok(event) => {
                         match event.event_type.as_str() {
                             "assistant.message_delta" => {
-                                if let Ok(data) = serde_json::from_value::<AssistantMessageDeltaData>(event.data) {
-                                    if !data.delta_content.is_empty() {
+                                if let Ok(data) = serde_json::from_value::<AssistantMessageDeltaData>(event.data)
+                                    && !data.delta_content.is_empty() {
                                         on_chunk(TurnChunk::Delta(data.delta_content));
                                     }
-                                }
                                 watchdog.as_mut().reset(tokio::time::Instant::now() + timeout_dur);
                             }
                             "assistant.message" => {
@@ -765,12 +758,11 @@ fn accumulate_usage(usage: &mut CopilotUsage, data: AssistantUsageData) {
             .and_then(|v| u64::try_from(v).ok())
             .unwrap_or(0),
     );
-    if let Some(cost) = data.cost.filter(|c| c.is_finite() && *c >= 0.0) {
-        if cost > 0.0 || usage.multiplier.is_none() {
+    if let Some(cost) = data.cost.filter(|c| c.is_finite() && *c >= 0.0)
+        && (cost > 0.0 || usage.multiplier.is_none()) {
             usage.cost = cost;
             usage.multiplier = Some(cost);
         }
-    }
     if !data.model.is_empty() {
         usage.model = Some(data.model);
     }

@@ -903,7 +903,7 @@ impl PrReviewerView {
                 let verified =
                     spawn_tokio(async move { verify_repo_path(&git, &selected_for_verify).await })
                         .await
-                        .unwrap_or_else(|_| crate::features::pr_reviewer::service::VerifiedRepoPath {
+                        .unwrap_or(crate::features::pr_reviewer::service::VerifiedRepoPath {
                             path: selected,
                             was_modified: false,
                         });
@@ -944,7 +944,7 @@ impl PrReviewerView {
                 spawn_tokio(async move { pr_service.cleanup_checkout(&repo_path).await })
                     .await;
 
-            let _ = view.update(cx, |this, cx| {
+            view.update(cx, |this, cx| {
                 if this.review_gen != run_gen {
                     return;
                 }
@@ -1264,8 +1264,8 @@ impl PrReviewerView {
                 forward_rev
             );
 
-            if run_critic {
-                if let Some(raw_comments) = finished_comments {
+            if run_critic
+                && let Some(raw_comments) = finished_comments {
                     let _ = pipeline_tx.send(ReviewPipelineEvent::CriticStarted);
                     let (crit_tx, mut crit_rx) = mpsc::unbounded_channel::<PrCriticStreamEvent>();
                     let pipeline_tx_crit = pipeline_tx.clone();
@@ -1289,7 +1289,6 @@ impl PrReviewerView {
                         forward_crit
                     );
                 }
-            }
         });
 
         let view = cx.entity();
@@ -1495,11 +1494,10 @@ impl PrReviewerView {
                                         if this.comments.is_empty() && !comments.is_empty() {
                                             this.comments = comments;
                                         }
-                                        if cleaned_up {
-                                            if let Some(ref mut session) = this.active_session {
+                                        if cleaned_up
+                                            && let Some(ref mut session) = this.active_session {
                                                 session.checkout_cleaned_up = true;
                                             }
-                                        }
                                         if !run_critic {
                                             this.is_preparing_checkout = false;
                                             this.is_reviewing = false;
@@ -1538,8 +1536,8 @@ impl PrReviewerView {
                                         this.is_reviewing = false;
                                         this.is_critiquing = false;
                                         this.review_cancel_tx = None;
-                                        if run_critic {
-                                            if let Some(p) = this
+                                        if run_critic
+                                            && let Some(p) = this
                                                 .phase_progress
                                                 .iter_mut()
                                                 .find(|p| p.id == CRITIC_PHASE_ID)
@@ -1547,12 +1545,10 @@ impl PrReviewerView {
                                                 p.status = PhaseRunStatus::Skipped;
                                                 p.reason = Some("Review cancelled".to_string());
                                             }
-                                        }
-                                        if cleaned_up {
-                                            if let Some(ref mut session) = this.active_session {
+                                        if cleaned_up
+                                            && let Some(ref mut session) = this.active_session {
                                                 session.checkout_cleaned_up = true;
                                             }
-                                        }
                                         app_state.update(cx, |state, cx| {
                                             state.set_task_status(ActiveView::PrReviewer, None);
                                             cx.notify();
@@ -1567,8 +1563,8 @@ impl PrReviewerView {
                                         this.is_critiquing = false;
                                         this.review_cancel_tx = None;
                                         this.review_error = Some(message);
-                                        if run_critic {
-                                            if let Some(p) = this
+                                        if run_critic
+                                            && let Some(p) = this
                                                 .phase_progress
                                                 .iter_mut()
                                                 .find(|p| p.id == CRITIC_PHASE_ID)
@@ -1576,12 +1572,10 @@ impl PrReviewerView {
                                                 p.status = PhaseRunStatus::Skipped;
                                                 p.reason = Some("Review phase failed".to_string());
                                             }
-                                        }
-                                        if cleaned_up {
-                                            if let Some(ref mut session) = this.active_session {
+                                        if cleaned_up
+                                            && let Some(ref mut session) = this.active_session {
                                                 session.checkout_cleaned_up = true;
                                             }
-                                        }
                                         app_state.update(cx, |state, cx| {
                                             state.set_task_status(ActiveView::PrReviewer, None);
                                             cx.notify();
@@ -1667,11 +1661,10 @@ impl PrReviewerView {
                                             p.status_text =
                                                 Some("Critic phase complete.".to_string());
                                         }
-                                        if cleaned_up {
-                                            if let Some(ref mut session) = this.active_session {
+                                        if cleaned_up
+                                            && let Some(ref mut session) = this.active_session {
                                                 session.checkout_cleaned_up = true;
                                             }
-                                        }
                                         let ai_output = format!("{active_count} comment(s)");
                                         let ctx_ref = format!("PR - {pr_id_for_status}");
                                         let model_id = this.selected_model.clone();
@@ -1713,11 +1706,10 @@ impl PrReviewerView {
                                             p.status = PhaseRunStatus::Skipped;
                                             p.reason = Some("Critic cancelled".to_string());
                                         }
-                                        if cleaned_up {
-                                            if let Some(ref mut session) = this.active_session {
+                                        if cleaned_up
+                                            && let Some(ref mut session) = this.active_session {
                                                 session.checkout_cleaned_up = true;
                                             }
-                                        }
                                         app_state.update(cx, |state, cx| {
                                             state.set_task_status(ActiveView::PrReviewer, None);
                                             cx.notify();
@@ -1743,11 +1735,10 @@ impl PrReviewerView {
                                             p.status = PhaseRunStatus::Skipped;
                                             p.reason = Some(format!("Critic failed: {message}"));
                                         }
-                                        if cleaned_up {
-                                            if let Some(ref mut session) = this.active_session {
+                                        if cleaned_up
+                                            && let Some(ref mut session) = this.active_session {
                                                 session.checkout_cleaned_up = true;
                                             }
-                                        }
                                         let raw_count = this.comments.len();
                                         let ai_output = format!("{raw_count} comment(s)");
                                         let ctx_ref = format!("PR - {pr_id_for_status}");
@@ -2077,7 +2068,7 @@ impl PrReviewerView {
             })
             .await;
 
-            let _ = view.update(cx, |this, cx| {
+            view.update(cx, |this, cx| {
                 if this.post_gen != post_gen {
                     return;
                 }
@@ -3722,11 +3713,7 @@ impl PrReviewerView {
             .iter()
             .filter(|p| p.status == PhaseRunStatus::Completed)
             .count();
-        let percent = if total > 0 {
-            (completed * 100) / total
-        } else {
-            0
-        };
+        let percent = (completed * 100).checked_div(total).unwrap_or(0);
 
         v_flex()
             .size_full()
@@ -3850,9 +3837,7 @@ impl PrReviewerView {
                                             "Analyzing diffs...".to_string()
                                         }
                                     }))
-                                } else if is_checkout_phase && is_completed {
-                                    phase.status_text.clone()
-                                } else if is_critic_pending {
+                                } else if (is_checkout_phase && is_completed) || is_critic_pending {
                                     phase.status_text.clone()
                                 } else if is_skipped {
                                     phase.reason.clone()
@@ -4649,9 +4634,7 @@ impl PrReviewerView {
                                                 .is_some_and(|lines| !lines.is_empty()),
                                         |card| {
                                             let code_lines = comment
-                                                .code_lines
-                                                .as_ref()
-                                                .map(|v| v.as_slice())
+                                                .code_lines.as_deref()
                                                 .unwrap_or(&[]);
                                             card.child(render_code_context_block(
                                                 code_lines,
@@ -4912,9 +4895,7 @@ impl PrReviewerView {
                                                                         has_code_lines,
                                                                         |inner| {
                                                                             let lines = comment
-                                                                                .code_lines
-                                                                                .as_ref()
-                                                                                .map(|v| v.as_slice())
+                                                                                .code_lines.as_deref()
                                                                                 .unwrap_or(&[]);
                                                                             inner.child(
                                                                                 render_code_context_block(

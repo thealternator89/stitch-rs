@@ -334,11 +334,10 @@ pub async fn discover_known_docs(
             if !doc_provider.is_doc_page_url(&url) {
                 continue;
             }
-            if let Some(page_id) = doc_provider.extract_page_id(&url) {
-                if seen_ids.insert(page_id.clone()) {
+            if let Some(page_id) = doc_provider.extract_page_id(&url)
+                && seen_ids.insert(page_id.clone()) {
                     page_ids.push(page_id);
                 }
-            }
         }
     }
 

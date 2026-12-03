@@ -908,7 +908,7 @@ impl TestCaseWriterView {
         let view = cx.entity();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = view.update(cx, |this, cx| {
+            view.update(cx, |this, cx| {
                 if this.copy_generation == copy_gen {
                     this.copied = false;
                     cx.notify();
@@ -1034,15 +1034,14 @@ impl TestCaseWriterView {
                         let sid_opt = this.last_db_session_id;
                         app_state.update(cx, |state, cx| {
                             state.set_task_status(ActiveView::TestCaseWriter, None);
-                            if succeeded {
-                                if let Some(sid) = sid_opt {
+                            if succeeded
+                                && let Some(sid) = sid_opt {
                                     let pushed_label = match action {
                                         PublishAction::Comment => "1 comment",
                                         PublishAction::Task => "1 task",
                                     };
                                     state.record_push_for_session(sid, pushed_label, cx);
                                 }
-                            }
                             cx.notify();
                         });
                         cx.notify();

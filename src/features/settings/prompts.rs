@@ -32,6 +32,13 @@ use crate::types::{
     StoryElaboratorPrompts, StoryWriterPrompts, TestCaseWriterPrompts,
 };
 
+struct PromptToolbarSpec {
+    id_prefix: &'static str,
+    description: &'static str,
+    is_dirty: bool,
+    is_checking: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PromptsSubTab {
     #[default]
@@ -558,13 +565,12 @@ impl PromptsSettingsView {
         }
 
         let current_key = serde_json::to_string(&prompts).unwrap_or_default();
-        if self.last_checked_story_key.as_deref() == Some(current_key.as_str()) {
-            if let Some(cached) = self.cached_story_result.clone() {
+        if self.last_checked_story_key.as_deref() == Some(current_key.as_str())
+            && let Some(cached) = self.cached_story_result.clone() {
                 let modal = cx.new(|_| PromptValidationModalView::with_outcome("Story Writer", cached));
                 open_validation_dialog(modal, window, cx);
                 return;
             }
-        }
 
         let (copilot, settings) = {
             let state = self.app_state.read(cx);
@@ -637,14 +643,13 @@ impl PromptsSettingsView {
         }
 
         let current_key = serde_json::to_string(&prompts).unwrap_or_default();
-        if self.last_checked_tc_key.as_deref() == Some(current_key.as_str()) {
-            if let Some(cached) = self.cached_tc_result.clone() {
+        if self.last_checked_tc_key.as_deref() == Some(current_key.as_str())
+            && let Some(cached) = self.cached_tc_result.clone() {
                 let modal =
                     cx.new(|_| PromptValidationModalView::with_outcome("Test Case Writer", cached));
                 open_validation_dialog(modal, window, cx);
                 return;
             }
-        }
 
         let (copilot, settings) = {
             let state = self.app_state.read(cx);
@@ -688,16 +693,19 @@ impl PromptsSettingsView {
 
     fn render_prompt_toolbar(
         &self,
-        id_prefix: &'static str,
-        description: &'static str,
-        is_dirty: bool,
-        is_checking: bool,
+        spec: PromptToolbarSpec,
         on_check: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         on_reset: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         on_save: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         theme: &gpui_kit::component::Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let PromptToolbarSpec {
+            id_prefix,
+            description,
+            is_dirty,
+            is_checking,
+        } = spec;
         v_flex()
             .items_start()
             .gap_3()
@@ -791,10 +799,12 @@ impl PromptsSettingsView {
         v_flex()
             .gap_4()
             .child(self.render_prompt_toolbar(
-                "prompts-story",
-                "Customize the functional guidelines and JSON field instructions sent to Copilot when drafting user stories. Leave a field empty to use its default prompt.",
-                is_dirty,
-                self.is_checking_story,
+                PromptToolbarSpec {
+                    id_prefix: "prompts-story",
+                    description: "Customize the functional guidelines and JSON field instructions sent to Copilot when drafting user stories. Leave a field empty to use its default prompt.",
+                    is_dirty,
+                    is_checking: self.is_checking_story,
+                },
                 |this, window, cx| this.check_story_prompt(window, cx),
                 |this, window, cx| this.reset_story_defaults(window, cx),
                 |this, _, cx| this.save_story_prompts(true, cx),
@@ -866,10 +876,12 @@ impl PromptsSettingsView {
         v_flex()
             .gap_4()
             .child(self.render_prompt_toolbar(
-                "prompts-tc",
-                "Customize the guidelines and JSON field instructions sent to Copilot when generating test cases. Leave a field empty to use its default prompt.",
-                is_dirty,
-                self.is_checking_tc,
+                PromptToolbarSpec {
+                    id_prefix: "prompts-tc",
+                    description: "Customize the guidelines and JSON field instructions sent to Copilot when generating test cases. Leave a field empty to use its default prompt.",
+                    is_dirty,
+                    is_checking: self.is_checking_tc,
+                },
                 |this, window, cx| this.check_tc_prompt(window, cx),
                 |this, window, cx| this.reset_tc_defaults(window, cx),
                 |this, _, cx| this.save_tc_prompts(true, cx),

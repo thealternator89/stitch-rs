@@ -325,7 +325,7 @@ impl AppState {
                     .and_then(Result::ok)
                     .unwrap_or(0);
                 if pruned > 0 {
-                    let _ = history_for_cleanup.update(cx, |view, cx| {
+                    history_for_cleanup.update(cx, |view, cx| {
                         view.refresh_from_db(cx);
                     });
                 }

@@ -148,8 +148,8 @@ fn extract_last_fenced_block(raw: &str) -> Option<String> {
 pub fn extract_mermaid_from_response(raw: &str) -> Option<String> {
     let mut last_json_diagram: Option<String> = None;
     let _ = parse_resilient_jsonl(raw, |line| {
-        if let Ok(msg) = serde_json::from_str::<RawDiagramMessage>(line.trim()) {
-            if msg.kind.trim().eq_ignore_ascii_case("diagram") {
+        if let Ok(msg) = serde_json::from_str::<RawDiagramMessage>(line.trim())
+            && msg.kind.trim().eq_ignore_ascii_case("diagram") {
                 let candidate = msg
                     .mermaid
                     .or(msg.text)
@@ -160,7 +160,6 @@ pub fn extract_mermaid_from_response(raw: &str) -> Option<String> {
                     last_json_diagram = Some(c);
                 }
             }
-        }
     });
     if last_json_diagram.is_some() {
         return last_json_diagram;
@@ -214,15 +213,14 @@ impl DiagramBuilderService {
         let service = Arc::clone(self);
 
         runtime().spawn(async move {
-            if let Some(ref dir) = req.project_dir {
-                if !dir.is_dir() {
+            if let Some(ref dir) = req.project_dir
+                && !dir.is_dir() {
                     let _ = tx.send(DiagramStreamEvent::Error(format!(
                         "Project directory does not exist: {}",
                         dir.display()
                     )));
                     return;
                 }
-            }
 
             let session_id = service.next_session_id.fetch_add(1, Ordering::Relaxed);
             let (cancel_tx, cancel_rx) = watch::channel(false);
@@ -464,8 +462,8 @@ impl DiagramBuilderService {
             turn_cancel_guard,
         )) = lookup
         {
-            if let Some(session) = session_slot.lock().await.clone() {
-                if !*session_cancel_rx.borrow() {
+            if let Some(session) = session_slot.lock().await.clone()
+                && !*session_cancel_rx.borrow() {
                     return Ok((
                         session,
                         cumulative_usage,
@@ -475,19 +473,17 @@ impl DiagramBuilderService {
                         turn_cancel_guard,
                     ));
                 }
-            }
             drop(turn_cancel_guard);
         }
 
         // No active session (e.g. user cancelled a previous turn) — recreate seamlessly.
-        if let Some(ref dir) = project_dir {
-            if !dir.is_dir() {
+        if let Some(ref dir) = project_dir
+            && !dir.is_dir() {
                 return Err(DiagramStreamEvent::Error(format!(
                     "Project directory does not exist: {}",
                     dir.display()
                 )));
             }
-        }
 
         let session_id = self.next_session_id.fetch_add(1, Ordering::Relaxed);
         let (cancel_tx, cancel_rx) = watch::channel(false);

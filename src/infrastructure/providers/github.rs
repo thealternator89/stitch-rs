@@ -153,11 +153,10 @@ impl IssueTrackerProvider for GitHubClient {
         }
 
         let mut results = Vec::new();
-        if self.parse_ticket_id(clean).is_ok() {
-            if let Ok(exact) = self.fetch_ticket(clean).await {
+        if self.parse_ticket_id(clean).is_ok()
+            && let Ok(exact) = self.fetch_ticket(clean).await {
                 results.push(exact);
             }
-        }
 
         let q = build_search_query(&self.default_owner, clean, work_item_type);
         let mut url = Url::parse(GITHUB_API_BASE)?;
