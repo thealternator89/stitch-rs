@@ -111,6 +111,44 @@ pub fn render_active_error_banner(
         )
 }
 
+/// Renders a non-dismissible inline error alert box.
+pub fn render_inline_error_box(message: String, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let red = hsla(0.0, 0.78, 0.55, 1.0);
+
+    h_flex()
+        .p_3()
+        .gap_2()
+        .items_start()
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(red.opacity(0.4))
+        .bg(red.opacity(0.08))
+        .text_xs()
+        .text_color(red)
+        .child(Icon::new(LucideIcon::CircleAlert).small())
+        .child(div().flex_1().child(message))
+}
+
+/// Renders a non-dismissible inline success/info alert box.
+pub fn render_inline_success_box(message: String, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let green = hsla(152.0 / 360.0, 0.76, 0.40, 1.0);
+
+    h_flex()
+        .p_3()
+        .gap_2()
+        .items_start()
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(green.opacity(0.4))
+        .bg(green.opacity(0.08))
+        .text_xs()
+        .text_color(green)
+        .child(Icon::new(LucideIcon::Check).small())
+        .child(div().flex_1().child(message))
+}
+
 /// Renders a compact, dismissible amber notice banner (e.g. for cancelled turns)
 /// without outer margins so it fits cleanly inside chat footers and document panes.
 pub fn render_notice_banner(
