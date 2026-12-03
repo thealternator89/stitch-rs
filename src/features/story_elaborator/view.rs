@@ -6,7 +6,6 @@ use std::time::Duration;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
@@ -1429,7 +1428,7 @@ impl StoryElaboratorView {
             })
     }
 
-    fn render_left_pane(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_start_screen(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let settings = &self.app_state.read(cx).settings;
         let issues_configured = match settings.sources.issues.as_str() {
@@ -1451,210 +1450,224 @@ impl StoryElaboratorView {
         let app_state_for_warn = self.app_state.clone();
         let direct_ticket_id = self.selected_ticket_id.clone();
 
-        v_flex()
+        div()
             .size_full()
             .overflow_y_scrollbar()
-            .bg(theme.sidebar)
-            .p_5()
-            .gap_4()
-            .when(!issues_configured, |col| {
-                col.child(
-                    v_flex()
-                        .p_3()
-                        .gap_2()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(amber.opacity(0.45))
-                        .bg(amber.opacity(0.08))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1p5()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(amber)
-                                .child(Icon::new(LucideIcon::TriangleAlert).small())
-                                .child("Connector Setup Required"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.foreground)
-                                .child("Configure Azure DevOps or GitHub and select Issues Tracker Source to search tickets and post plans."),
-                        )
-                        .child(
-                            Button::new("elab-open-connectors")
-                                .small()
-                                .icon(Icon::new(LucideIcon::Plug).small())
-                                .label("Open Connectors Settings")
-                                .on_click(move |_, _, cx| {
-                                    app_state_for_warn.update(cx, |state, cx| {
-                                        state.navigate_to_settings_tab(SettingsTab::Connectors, cx);
-                                        cx.notify();
-                                    });
-                                }),
-                        ),
-                )
-            })
+            .p_8()
             .child(
                 v_flex()
-                    .gap_1p5()
+                    .w_full()
+                    .max_w(px(680.))
+                    .mx_auto()
+                    .p_6()
+                    .gap_5()
+                    .rounded(theme.radius_lg)
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.sidebar)
+                    .when(!issues_configured, |col| {
+                        col.child(
+                            v_flex()
+                                .p_3()
+                                .gap_2()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(amber.opacity(0.45))
+                                .bg(amber.opacity(0.08))
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(amber)
+                                        .child(Icon::new(LucideIcon::TriangleAlert).small())
+                                        .child("Connector Setup Required"),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.foreground)
+                                        .child("Configure Azure DevOps or GitHub and select Issues Tracker Source to search tickets and post plans."),
+                                )
+                                .child(
+                                    Button::new("elab-open-connectors")
+                                        .small()
+                                        .icon(Icon::new(LucideIcon::Plug).small())
+                                        .label("Open Connectors Settings")
+                                        .on_click(move |_, _, cx| {
+                                            app_state_for_warn.update(cx, |state, cx| {
+                                                state.navigate_to_settings_tab(
+                                                    SettingsTab::Connectors,
+                                                    cx,
+                                                );
+                                                cx.notify();
+                                            });
+                                        }),
+                                ),
+                        )
+                    })
                     .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.foreground)
+                                            .child(format!("Ticket Search ({issue_source_label})")),
+                                    )
+                                    .when_some(direct_ticket_id, |row, ticket_id| {
+                                        row.child(
+                                            Button::new("elab-fetch-ticket-preview")
+                                                .ghost()
+                                                .xsmall()
+                                                .disabled(self.fetching_ticket)
+                                                .loading(self.fetching_ticket)
+                                                .label("Fetch")
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    this.fetch_ticket_by_id(
+                                                        &ticket_id, window, cx,
+                                                    );
+                                                })),
+                                        )
+                                    }),
+                            )
+                            .child(self.ticket_search.clone()),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1p5()
                             .child(
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme.foreground)
-                                    .child(format!("Ticket Search ({issue_source_label})")),
+                                    .child("Local Repository Path (Optional)"),
                             )
-                            .when_some(direct_ticket_id, |row, ticket_id| {
-                                row.child(
-                                    Button::new("elab-fetch-ticket-preview")
-                                        .ghost()
-                                        .xsmall()
-                                        .disabled(self.fetching_ticket)
-                                        .loading(self.fetching_ticket)
-                                        .label("Fetch")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.fetch_ticket_by_id(&ticket_id, window, cx);
-                                        })),
-                                )
-                            }),
-                    )
-                    .child(self.ticket_search.clone()),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
-                            .child("Local Repository Path (Optional)"),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(Input::new(&self.repo_path_input)),
+                                    )
+                                    .child(
+                                        Button::new("elab-browse-repo")
+                                            .small()
+                                            .icon(Icon::new(LucideIcon::FolderOpen).small())
+                                            .label("Browse")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.browse_repo_dir(window, cx);
+                                            })),
+                                    ),
+                            )
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&self.repo_path_input)),
-                            )
-                            .child(
-                                Button::new("elab-browse-repo")
-                                    .small()
-                                    .icon(Icon::new(LucideIcon::FolderOpen).small())
-                                    .label("Browse")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.browse_repo_dir(window, cx);
-                                    })),
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child("If provided, Copilot can inspect codebase files (in an isolated Git worktree if enabled) to plan changes."),
                             ),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("If provided, Copilot can inspect codebase files (in an isolated Git worktree if enabled) to plan changes."),
-                    ),
-            )
-            .when(worktree_enabled, |col| {
-                col.child(
-                    v_flex()
-                        .gap_1p5()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.foreground)
-                                .child("Git Branch"),
+                    .when(worktree_enabled, |col| {
+                        col.child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme.foreground)
+                                        .child("Git Branch"),
+                                )
+                                .child(Input::new(&self.branch_input))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("The branch to checkout in the isolated worktree. Defaults to develop."),
+                                ),
                         )
-                        .child(Input::new(&self.branch_input))
-                        .child(
-                            div()
+                    })
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child("Additional Context (Optional)"),
+                            )
+                            .child(Textarea::new(&self.additional_context_input).h(px(96.))),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child("Copilot Model"),
+                            )
+                            .child(self.model_dropdown.clone()),
+                    )
+                    .when_some(self.validation_error.clone(), |col, err| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2()
+                                .items_start()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(red.opacity(0.4))
+                                .bg(red.opacity(0.08))
                                 .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child("The branch to checkout in the isolated worktree. Defaults to develop."),
-                        ),
-                )
-            })
-            .child(
-                v_flex()
-                    .gap_1p5()
+                                .text_color(red)
+                                .child(Icon::new(LucideIcon::CircleAlert).small())
+                                .child(div().flex_1().child(err)),
+                        )
+                    })
+                    .when_some(self.status_notice.clone(), |col, note| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2()
+                                .items_start()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(green.opacity(0.4))
+                                .bg(green.opacity(0.08))
+                                .text_xs()
+                                .text_color(green)
+                                .child(Icon::new(LucideIcon::Info).small())
+                                .child(div().flex_1().child(note)),
+                        )
+                    })
                     .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
-                            .child("Additional Context (Optional)"),
+                        Button::new("elab-start")
+                            .primary()
+                            .w_full()
+                            .disabled(self.selected_ticket_id.is_none())
+                            .icon(Icon::new(LucideIcon::Rocket).small())
+                            .label("Start Elaboration")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.handle_start_elaboration(window, cx);
+                            })),
                     )
-                    .child(Textarea::new(&self.additional_context_input).h(px(96.))),
+                    .when_some(self.fetched_ticket.clone(), |col, ticket| {
+                        col.child(self.render_fetched_ticket_card(ticket, &theme))
+                    }),
             )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
-                            .child("Copilot Model"),
-                    )
-                    .child(self.model_dropdown.clone()),
-            )
-            .when_some(self.validation_error.clone(), |col, err| {
-                col.child(
-                    h_flex()
-                        .p_3()
-                        .gap_2()
-                        .items_start()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(red.opacity(0.4))
-                        .bg(red.opacity(0.08))
-                        .text_xs()
-                        .text_color(red)
-                        .child(Icon::new(LucideIcon::CircleAlert).small())
-                        .child(div().flex_1().child(err)),
-                )
-            })
-            .when_some(self.status_notice.clone(), |col, note| {
-                col.child(
-                    h_flex()
-                        .p_3()
-                        .gap_2()
-                        .items_start()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(green.opacity(0.4))
-                        .bg(green.opacity(0.08))
-                        .text_xs()
-                        .text_color(green)
-                        .child(Icon::new(LucideIcon::Info).small())
-                        .child(div().flex_1().child(note)),
-                )
-            })
-            .child(
-                div().pt_1().child(
-                    Button::new("elab-start")
-                        .primary()
-                        .w_full()
-                        .disabled(self.selected_ticket_id.is_none())
-                        .icon(Icon::new(LucideIcon::Rocket).small())
-                        .label("Start Elaboration")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.handle_start_elaboration(window, cx);
-                        })),
-                ),
-            )
-            .when_some(self.fetched_ticket.clone(), |col, ticket| {
-                col.child(self.render_fetched_ticket_card(ticket, &theme))
-            })
+            .into_any_element()
     }
 
     fn render_context_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1936,38 +1949,7 @@ impl StoryElaboratorView {
         });
 
         let body: AnyElement = match self.stage {
-            ElaboratorStage::Idle => v_flex()
-                .size_full()
-                .p_8()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(56.))
-                        .rounded(theme.radius_lg)
-                        .bg(theme.secondary)
-                        .text_color(theme.muted_foreground)
-                        .child(Icon::new(LucideIcon::Brain).large()),
-                )
-                .child(
-                    div()
-                        .text_base()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Start a New Elaboration"),
-                )
-                .child(
-                    div()
-                        .max_w(px(460.))
-                        .text_center()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child("Select a ticket on the left and launch the session. Copilot will ask clarifying questions one by one and draft a concise implementation plan."),
-                )
-                .into_any_element(),
+            ElaboratorStage::Idle => div().into_any_element(),
             ElaboratorStage::Elaborating => self.render_elaborating_stage(&theme, cx),
             ElaboratorStage::PlanCompleted => self.render_plan_completed_stage(&theme, cx),
         };
@@ -2642,15 +2624,7 @@ impl Render for StoryElaboratorView {
             )
             .child(div().flex_1().min_h_0().w_full().child(
                 if self.stage == ElaboratorStage::Idle {
-                    h_resizable("story-elaborator-split")
-                        .child(
-                            resizable_panel()
-                                .size(px(390.))
-                                .size_range(px(320.)..px(540.))
-                                .child(self.render_left_pane(cx)),
-                        )
-                        .child(resizable_panel().child(self.render_right_pane(cx)))
-                        .into_any_element()
+                    self.render_start_screen(cx)
                 } else {
                     let view_for_dismiss = cx.entity();
                     v_flex()

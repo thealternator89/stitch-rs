@@ -5,7 +5,6 @@ use std::time::Duration;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
@@ -843,7 +842,7 @@ impl CodeExplainerView {
             .detach();
     }
 
-    fn render_left_pane(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_start_screen(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let worktree_enabled = self.app_state.read(cx).settings.git_worktree_enabled;
         let red = hsla(0.0, 0.78, 0.55, 1.0);
@@ -865,111 +864,120 @@ impl CodeExplainerView {
                 .child(text)
         };
 
-        v_flex()
+        div()
             .size_full()
             .overflow_y_scrollbar()
-            .bg(theme.sidebar)
-            .p_5()
-            .gap_4()
+            .p_8()
             .child(
                 v_flex()
-                    .gap_1p5()
-                    .child(label("Project Directory"))
+                    .w_full()
+                    .max_w(px(680.))
+                    .mx_auto()
+                    .p_6()
+                    .gap_5()
+                    .rounded(theme.radius_lg)
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.sidebar)
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
+                        v_flex()
+                            .gap_1p5()
+                            .child(label("Project Directory"))
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&self.repo_path_input)),
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(Input::new(&self.repo_path_input)),
+                                    )
+                                    .child(
+                                        Button::new("explain-browse-repo")
+                                            .small()
+                                            .icon(Icon::new(LucideIcon::FolderOpen).small())
+                                            .label("Browse")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.browse_repo_dir(window, cx);
+                                            })),
+                                    ),
                             )
-                            .child(
-                                Button::new("explain-browse-repo")
-                                    .small()
-                                    .icon(Icon::new(LucideIcon::FolderOpen).small())
-                                    .label("Browse")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.browse_repo_dir(window, cx);
-                                    })),
-                            ),
+                            .child(hint(
+                                "Copilot gets read-only access to this folder to investigate the code.",
+                            )),
                     )
-                    .child(hint(
-                        "Copilot gets read-only access to this folder to investigate the code.",
-                    )),
+                    .when(worktree_enabled, |col| {
+                        col.child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(label("Git Branch (Optional)"))
+                                .child(Input::new(&self.branch_input))
+                                .child(hint(
+                                    "If set, the branch is checked out in an isolated worktree. Leave blank to read the working copy as-is.",
+                                )),
+                        )
+                    })
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(label("What should be explained?"))
+                            .child(Textarea::new(&self.request_input).h(px(180.)))
+                            .child(hint(
+                                "Describe the feature or area in your own words. Tip: mention entry points (files, functions, endpoints, UI screens), key terms, and what you care about (e.g. calculations, data flow).",
+                            )),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(label("Copilot Model"))
+                            .child(self.model_dropdown.clone()),
+                    )
+                    .when_some(self.validation_error.clone(), |col, err| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2()
+                                .items_start()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(red.opacity(0.4))
+                                .bg(red.opacity(0.08))
+                                .text_xs()
+                                .text_color(red)
+                                .child(Icon::new(LucideIcon::CircleAlert).small())
+                                .child(div().flex_1().child(err)),
+                        )
+                    })
+                    .when_some(self.status_notice.clone(), |col, note| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2()
+                                .items_start()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(green.opacity(0.4))
+                                .bg(green.opacity(0.08))
+                                .text_xs()
+                                .text_color(green)
+                                .child(Icon::new(LucideIcon::Info).small())
+                                .child(div().flex_1().child(note)),
+                        )
+                    })
+                    .child(
+                        Button::new("explain-start")
+                            .primary()
+                            .w_full()
+                            .disabled(!can_start)
+                            .icon(Icon::new(LucideIcon::Rocket).small())
+                            .label("Start Investigation")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.handle_start(window, cx);
+                            })),
+                    ),
             )
-            .when(worktree_enabled, |col| {
-                col.child(
-                    v_flex()
-                        .gap_1p5()
-                        .child(label("Git Branch (Optional)"))
-                        .child(Input::new(&self.branch_input))
-                        .child(hint(
-                            "If set, the branch is checked out in an isolated worktree. Leave blank to read the working copy as-is.",
-                        )),
-                )
-            })
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(label("What should be explained?"))
-                    .child(Textarea::new(&self.request_input).h(px(160.)))
-                    .child(hint(
-                        "Describe the feature or area in your own words. Tip: mention entry points (files, functions, endpoints, UI screens), key terms, and what you care about (e.g. calculations, data flow).",
-                    )),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(label("Copilot Model"))
-                    .child(self.model_dropdown.clone()),
-            )
-            .when_some(self.validation_error.clone(), |col, err| {
-                col.child(
-                    h_flex()
-                        .p_3()
-                        .gap_2()
-                        .items_start()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(red.opacity(0.4))
-                        .bg(red.opacity(0.08))
-                        .text_xs()
-                        .text_color(red)
-                        .child(Icon::new(LucideIcon::CircleAlert).small())
-                        .child(div().flex_1().child(err)),
-                )
-            })
-            .when_some(self.status_notice.clone(), |col, note| {
-                col.child(
-                    h_flex()
-                        .p_3()
-                        .gap_2()
-                        .items_start()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(green.opacity(0.4))
-                        .bg(green.opacity(0.08))
-                        .text_xs()
-                        .text_color(green)
-                        .child(Icon::new(LucideIcon::Info).small())
-                        .child(div().flex_1().child(note)),
-                )
-            })
-            .child(
-                div().pt_1().child(
-                    Button::new("explain-start")
-                        .primary()
-                        .w_full()
-                        .disabled(!can_start)
-                        .icon(Icon::new(LucideIcon::Rocket).small())
-                        .label("Start Investigation")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.handle_start(window, cx);
-                        })),
-                ),
-            )
+            .into_any_element()
     }
 
     fn render_context_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1193,38 +1201,7 @@ impl CodeExplainerView {
         });
 
         let body: AnyElement = match self.stage {
-            Stage::Idle => v_flex()
-                .size_full()
-                .p_8()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(56.))
-                        .rounded(theme.radius_lg)
-                        .bg(theme.secondary)
-                        .text_color(theme.muted_foreground)
-                        .child(Icon::new(LucideIcon::BookOpen).large()),
-                )
-                .child(
-                    div()
-                        .text_base()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Document Part of a Project"),
-                )
-                .child(
-                    div()
-                        .max_w(px(460.))
-                        .text_center()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child("Pick a project and describe the area you want explained. Copilot will investigate the code, confirm scope with a few questions, then write comprehensive documentation."),
-                )
-                .into_any_element(),
+            Stage::Idle => div().into_any_element(),
             Stage::Investigating => self.render_investigating_stage(&theme, cx),
             Stage::DocReady => self.render_doc_stage(&theme, cx),
         };
@@ -1781,15 +1758,7 @@ impl Render for CodeExplainerView {
             )
             .child(div().flex_1().min_h_0().w_full().child(
                 if self.stage == Stage::Idle {
-                    h_resizable("code-explainer-split")
-                        .child(
-                            resizable_panel()
-                                .size(px(390.))
-                                .size_range(px(320.)..px(540.))
-                                .child(self.render_left_pane(cx)),
-                        )
-                        .child(resizable_panel().child(self.render_right_pane(cx)))
-                        .into_any_element()
+                    self.render_start_screen(cx)
                 } else {
                     let view_for_dismiss = cx.entity();
                     v_flex()

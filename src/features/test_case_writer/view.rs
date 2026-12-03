@@ -4,7 +4,6 @@ use std::time::Duration;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
@@ -30,8 +29,15 @@ use crate::types::{AppSettings, CopilotUsage, TestCase, TicketData};
 use crate::ui::components::{
     AutocompleteEvent, AutocompleteInput, AutocompleteOption, DirectIdMode, ModelDropdown,
     ModelDropdownEvent, ModelDropdownMode, ResetState, normalize_default_model,
-    open_reset_confirm_modal, open_timeout_modal, render_tool_reset_button,
+    open_reset_confirm_modal, open_timeout_modal, render_active_error_banner, render_context_pill,
+    render_notice_banner, render_tool_reset_button,
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TestCaseWriterStage {
+    Idle,
+    Workspace,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PublishAction {
@@ -101,6 +107,8 @@ pub struct TestCaseWriterView {
     model_dropdown: Entity<ModelDropdown>,
     selected_model: String,
     user_overrode_model: bool,
+    stage: TestCaseWriterStage,
+    context_expanded: bool,
     rows: Vec<TestCaseRow>,
     next_row_uid: usize,
     selected_row_uid: Option<usize>,
@@ -209,6 +217,8 @@ impl TestCaseWriterView {
             model_dropdown,
             selected_model: initial_model,
             user_overrode_model: false,
+            stage: TestCaseWriterStage::Idle,
+            context_expanded: false,
             rows: Vec::new(),
             next_row_uid: 1,
             selected_row_uid: None,
@@ -234,7 +244,7 @@ impl TestCaseWriterView {
         if self.is_generating || self.posting_action.is_some() {
             return ResetState::NeedsConfirmation { is_running: true };
         }
-        if !self.rows.is_empty() {
+        if self.stage == TestCaseWriterStage::Workspace || !self.rows.is_empty() {
             return ResetState::NeedsConfirmation { is_running: false };
         }
         let has_dirty_inputs = self.ticket_search.read(cx).has_value(cx)
@@ -310,6 +320,8 @@ impl TestCaseWriterView {
             dd.set_selected_model(default_model, window, cx);
         });
 
+        self.stage = TestCaseWriterStage::Idle;
+        self.context_expanded = false;
         self.rows.clear();
         self.selected_row_uid = None;
         self.test_cases_modified = false;
@@ -489,6 +501,8 @@ impl TestCaseWriterView {
         self.validation_error = None;
         self.status_notice = None;
         self.publish_feedback = None;
+        self.stage = TestCaseWriterStage::Workspace;
+        self.context_expanded = false;
         self.rows.clear();
         self.selected_row_uid = None;
         self.test_cases_modified = false;
@@ -536,6 +550,10 @@ impl TestCaseWriterView {
                                     return;
                                 }
                                 this.finish_generation_ui(fetch_gen, cx);
+                                if this.rows.is_empty() {
+                                    this.stage = TestCaseWriterStage::Idle;
+                                    this.context_expanded = false;
+                                }
                                 this.validation_error = Some(msg);
                                 cx.notify();
                             });
@@ -550,6 +568,10 @@ impl TestCaseWriterView {
                                     return;
                                 }
                                 this.finish_generation_ui(fetch_gen, cx);
+                                if this.rows.is_empty() {
+                                    this.stage = TestCaseWriterStage::Idle;
+                                    this.context_expanded = false;
+                                }
                                 this.validation_error = Some(msg);
                                 cx.notify();
                             });
@@ -647,6 +669,10 @@ impl TestCaseWriterView {
                                     this.last_db_session_id = db_session_id;
                                     this.generation_usage = Some(usage);
                                     if count == 0 {
+                                        if this.rows.is_empty() {
+                                            this.stage = TestCaseWriterStage::Idle;
+                                            this.context_expanded = false;
+                                        }
                                         this.validation_error = Some(
                                             "Copilot completed without returning any structured test cases. Please review the ticket content and try again."
                                                 .to_string(),
@@ -662,6 +688,10 @@ impl TestCaseWriterView {
                                 }
                                 TestCaseGenerationStreamEvent::TimedOut { timeout_secs } => {
                                     this.finish_generation_ui(fetch_gen, cx);
+                                    if this.rows.is_empty() {
+                                        this.stage = TestCaseWriterStage::Idle;
+                                        this.context_expanded = false;
+                                    }
                                     this.validation_error = Some(format!(
                                         "Test case generation timed out after {timeout_secs} seconds without Copilot output."
                                     ));
@@ -670,12 +700,20 @@ impl TestCaseWriterView {
                                 }
                                 TestCaseGenerationStreamEvent::Cancelled => {
                                     this.finish_generation_ui(fetch_gen, cx);
+                                    if this.rows.is_empty() {
+                                        this.stage = TestCaseWriterStage::Idle;
+                                        this.context_expanded = false;
+                                    }
                                     this.status_notice =
                                         Some("Test case generation cancelled.".to_string());
                                     cx.notify();
                                 }
                                 TestCaseGenerationStreamEvent::Error(msg) => {
                                     this.finish_generation_ui(fetch_gen, cx);
+                                    if this.rows.is_empty() {
+                                        this.stage = TestCaseWriterStage::Idle;
+                                        this.context_expanded = false;
+                                    }
                                     this.validation_error = Some(msg);
                                     cx.notify();
                                 }
@@ -734,6 +772,10 @@ impl TestCaseWriterView {
             self.generation_id = self.generation_id.wrapping_add(1);
             let fetch_gen = self.ticket_fetch_generation;
             self.finish_generation_ui(fetch_gen, cx);
+            if self.rows.is_empty() {
+                self.stage = TestCaseWriterStage::Idle;
+                self.context_expanded = false;
+            }
             self.status_notice = Some("Test case generation cancelled.".to_string());
             cx.notify();
         }
@@ -1010,7 +1052,103 @@ impl TestCaseWriterView {
             .detach();
     }
 
-    fn render_left_pane(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_fetched_ticket_card(&self, ticket: TicketData, theme: &Theme) -> impl IntoElement {
+        let id_label = ticket.id.unwrap_or_default();
+        let preview = strip_html_for_preview(&ticket.description);
+        let ac_preview = ticket
+            .acceptance_criteria
+            .as_deref()
+            .map(strip_html_for_preview)
+            .filter(|s| !s.is_empty());
+
+        v_flex()
+            .p_3p5()
+            .gap_2()
+            .rounded(theme.radius_lg)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .child(Icon::new(LucideIcon::Ticket).xsmall())
+                            .child("FETCHED TICKET"),
+                    )
+                    .when(!id_label.is_empty(), |row| {
+                        row.child(
+                            div()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded(theme.radius)
+                                .bg(theme.secondary)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(format!("#{id_label}")),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
+                    .child(ticket.title),
+            )
+            .child(
+                div()
+                    .max_h(px(140.))
+                    .overflow_y_scrollbar()
+                    .p_2p5()
+                    .rounded(theme.radius)
+                    .bg(theme.sidebar)
+                    .border_1()
+                    .border_color(theme.border)
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(if preview.is_empty() {
+                        "(Ticket description is empty)".to_string()
+                    } else {
+                        preview
+                    }),
+            )
+            .when_some(ac_preview, |card, ac| {
+                card.child(
+                    v_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.muted_foreground)
+                                .child("Acceptance Criteria"),
+                        )
+                        .child(
+                            div()
+                                .max_h(px(90.))
+                                .overflow_y_scrollbar()
+                                .p_2()
+                                .rounded(theme.radius)
+                                .bg(theme.sidebar)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(ac),
+                        ),
+                )
+            })
+    }
+
+    fn render_start_screen(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let settings = &self.app_state.read(cx).settings;
         let issues_configured = match settings.sources.issues.as_str() {
@@ -1030,233 +1168,296 @@ impl TestCaseWriterView {
         let app_state_for_warn = self.app_state.clone();
         let direct_ticket_id = self.selected_ticket_id.clone();
 
-        v_flex()
+        div()
             .size_full()
             .overflow_y_scrollbar()
-            .bg(theme.sidebar)
-            .p_5()
-            .gap_4()
-            .when(!issues_configured, |col| {
-                col.child(
-                    v_flex()
-                        .p_3()
-                        .gap_2()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(amber.opacity(0.45))
-                        .bg(amber.opacity(0.08))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1p5()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(amber)
-                                .child(Icon::new(LucideIcon::TriangleAlert).small())
-                                .child("Connector Setup Required"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.foreground)
-                                .child("Configure Azure DevOps or GitHub and select Issues Tracker Source to search and update tickets."),
-                        )
-                        .child(
-                            Button::new("tc-open-connectors")
-                                .small()
-                                .icon(Icon::new(LucideIcon::Plug).small())
-                                .label("Open Connectors Settings")
-                                .on_click(move |_, _, cx| {
-                                    app_state_for_warn.update(cx, |state, cx| {
-                                        state.navigate_to_settings_tab(SettingsTab::Connectors, cx);
-                                        cx.notify();
-                                    });
-                                }),
-                        ),
-                )
-            })
+            .p_8()
             .child(
                 v_flex()
-                    .gap_1p5()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.foreground)
-                                    .child(format!("Ticket Search ({issue_source_label})")),
-                            )
-                            .when_some(direct_ticket_id, |row, ticket_id| {
-                                row.child(
-                                    Button::new("tc-fetch-ticket-preview")
-                                        .ghost()
-                                        .xsmall()
-                                        .disabled(self.fetching_ticket || self.is_generating)
-                                        .loading(self.fetching_ticket)
-                                        .label("Fetch")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.fetch_ticket_by_id(&ticket_id, window, cx);
-                                        })),
-                                )
-                            }),
-                    )
-                    .child(self.ticket_search.clone()),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
-                            .child("Additional Context (Optional)"),
-                    )
-                    .child(
-                        Textarea::new(&self.additional_context_input)
-                            .h(px(110.))
-                            .disabled(self.is_generating),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
-                            .child("Copilot Model"),
-                    )
-                    .child(self.model_dropdown.clone()),
-            )
-            .when_some(self.validation_error.clone(), |col, err| {
-                col.child(
-                    h_flex()
-                        .p_3()
-                        .gap_2()
-                        .items_start()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(red.opacity(0.4))
-                        .bg(red.opacity(0.08))
-                        .text_xs()
-                        .text_color(red)
-                        .child(Icon::new(LucideIcon::CircleAlert).small())
-                        .child(div().flex_1().child(err)),
-                )
-            })
-            .when_some(self.status_notice.clone(), |col, note| {
-                col.child(
-                    h_flex()
-                        .p_3()
-                        .gap_2()
-                        .items_start()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(green.opacity(0.4))
-                        .bg(green.opacity(0.08))
-                        .text_xs()
-                        .text_color(green)
-                        .child(Icon::new(LucideIcon::Info).small())
-                        .child(div().flex_1().child(note)),
-                )
-            })
-            .child(
-                div().pt_1().child(if self.is_generating {
-                    Button::new("cancel-test-cases")
-                        .danger()
-                        .w_full()
-                        .icon(Icon::new(LucideIcon::Square).small())
-                        .label("Cancel Generation")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.cancel_generation(cx);
-                        }))
-                } else {
-                    Button::new("generate-test-cases")
-                        .primary()
-                        .w_full()
-                        .icon(Icon::new(LucideIcon::Sparkles).small())
-                        .label("Generate Test Cases")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.handle_generate_test_cases(window, cx);
-                        }))
-                }),
-            )
-            .when_some(self.fetched_ticket.clone(), |col, ticket| {
-                let id_label = ticket.id.unwrap_or_default();
-                let preview = strip_html_for_preview(&ticket.description);
-                let ac_preview = ticket
-                    .acceptance_criteria
-                    .as_deref()
-                    .map(strip_html_for_preview)
-                    .filter(|s| !s.is_empty());
-
-                col.child(
-                    v_flex()
-                        .p_3p5()
-                        .gap_2()
-                        .rounded(theme.radius_lg)
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .justify_between()
+                    .w_full()
+                    .max_w(px(680.))
+                    .mx_auto()
+                    .p_6()
+                    .gap_5()
+                    .rounded(theme.radius_lg)
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.sidebar)
+                    .when(!issues_configured, |col| {
+                        col.child(
+                            v_flex()
+                                .p_3()
                                 .gap_2()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(amber.opacity(0.45))
+                                .bg(amber.opacity(0.08))
                                 .child(
                                     h_flex()
                                         .items_center()
                                         .gap_1p5()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme.muted_foreground)
-                                        .child(Icon::new(LucideIcon::Ticket).xsmall())
-                                        .child("FETCHED TICKET"),
+                                        .text_color(amber)
+                                        .child(Icon::new(LucideIcon::TriangleAlert).small())
+                                        .child("Connector Setup Required"),
                                 )
-                                .when(!id_label.is_empty(), |row| {
-                                    row.child(
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.foreground)
+                                        .child("Configure Azure DevOps or GitHub and select Issues Tracker Source to search and update tickets."),
+                                )
+                                .child(
+                                    Button::new("tc-open-connectors")
+                                        .small()
+                                        .icon(Icon::new(LucideIcon::Plug).small())
+                                        .label("Open Connectors Settings")
+                                        .on_click(move |_, _, cx| {
+                                            app_state_for_warn.update(cx, |state, cx| {
+                                                state.navigate_to_settings_tab(
+                                                    SettingsTab::Connectors,
+                                                    cx,
+                                                );
+                                                cx.notify();
+                                            });
+                                        }),
+                                ),
+                        )
+                    })
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
                                         div()
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded(theme.radius)
-                                            .bg(theme.secondary)
                                             .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .child(format!("#{id_label}")),
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.foreground)
+                                            .child(format!("Ticket Search ({issue_source_label})")),
                                     )
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.foreground)
-                                .child(ticket.title),
-                        )
-                        .child(
-                            div()
-                                .max_h(px(140.))
-                                .overflow_y_scrollbar()
-                                .p_2p5()
+                                    .when_some(direct_ticket_id, |row, ticket_id| {
+                                        row.child(
+                                            Button::new("tc-fetch-ticket-preview")
+                                                .ghost()
+                                                .xsmall()
+                                                .disabled(self.fetching_ticket || self.is_generating)
+                                                .loading(self.fetching_ticket)
+                                                .label("Fetch")
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    this.fetch_ticket_by_id(
+                                                        &ticket_id, window, cx,
+                                                    );
+                                                })),
+                                        )
+                                    }),
+                            )
+                            .child(self.ticket_search.clone()),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child("Additional Context (Optional)"),
+                            )
+                            .child(
+                                Textarea::new(&self.additional_context_input)
+                                    .h(px(110.))
+                                    .disabled(self.is_generating),
+                            ),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child("Copilot Model"),
+                            )
+                            .child(self.model_dropdown.clone()),
+                    )
+                    .when_some(self.validation_error.clone(), |col, err| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2()
+                                .items_start()
                                 .rounded(theme.radius)
-                                .bg(theme.sidebar)
                                 .border_1()
-                                .border_color(theme.border)
+                                .border_color(red.opacity(0.4))
+                                .bg(red.opacity(0.08))
                                 .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(if preview.is_empty() {
-                                    "(Ticket description is empty)".to_string()
-                                } else {
-                                    preview
-                                }),
+                                .text_color(red)
+                                .child(Icon::new(LucideIcon::CircleAlert).small())
+                                .child(div().flex_1().child(err)),
                         )
-                        .when_some(ac_preview, |card, ac| {
-                            card.child(
+                    })
+                    .when_some(self.status_notice.clone(), |col, note| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2()
+                                .items_start()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(green.opacity(0.4))
+                                .bg(green.opacity(0.08))
+                                .text_xs()
+                                .text_color(green)
+                                .child(Icon::new(LucideIcon::Info).small())
+                                .child(div().flex_1().child(note)),
+                        )
+                    })
+                    .child(
+                        Button::new("generate-test-cases")
+                            .primary()
+                            .w_full()
+                            .disabled(self.selected_ticket_id.is_none())
+                            .icon(Icon::new(LucideIcon::Sparkles).small())
+                            .label("Generate Test Cases")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.handle_generate_test_cases(window, cx);
+                            })),
+                    )
+                    .when_some(self.fetched_ticket.clone(), |col, ticket| {
+                        col.child(self.render_fetched_ticket_card(ticket, &theme))
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn render_context_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let ticket_id = self
+            .fetched_ticket
+            .as_ref()
+            .and_then(|t| t.id.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| self.selected_ticket_id.clone());
+        let title_line = self
+            .fetched_ticket
+            .as_ref()
+            .map(|t| t.title.clone())
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| match ticket_id.as_deref() {
+                Some(id) if self.fetching_ticket => format!("Fetching ticket #{id}..."),
+                Some(id) => format!("Ticket #{id}"),
+                None => "Test Case Generation".to_string(),
+            });
+        let additional_context = self
+            .additional_context_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let chevron = if self.context_expanded {
+            LucideIcon::ChevronUp
+        } else {
+            LucideIcon::ChevronDown
+        };
+
+        v_flex()
+            .w_full()
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.sidebar)
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .px_6()
+                    .py_2p5()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .when_some(ticket_id, |row, id| {
+                                        row.child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(theme.primary)
+                                                .child(format!("#{id}")),
+                                        )
+                                    })
+                                    .child(render_context_pill(
+                                        LucideIcon::Cpu,
+                                        self.selected_model.clone(),
+                                        false,
+                                        cx,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(title_line),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .flex_shrink_0()
+                            .child(
+                                Button::new("tc-toggle-context")
+                                    .ghost()
+                                    .small()
+                                    .icon(Icon::new(chevron).small())
+                                    .label(if self.context_expanded {
+                                        "Hide Details"
+                                    } else {
+                                        "Details"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.context_expanded = !this.context_expanded;
+                                        cx.notify();
+                                    })),
+                            )
+                            .when(self.is_generating, |row| {
+                                row.child(
+                                    Button::new("cancel-test-cases")
+                                        .danger()
+                                        .small()
+                                        .icon(Icon::new(LucideIcon::Square).small())
+                                        .label("Cancel")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.cancel_generation(cx);
+                                        })),
+                                )
+                            }),
+                    ),
+            )
+            .when(self.context_expanded, |bar| {
+                bar.child(
+                    v_flex()
+                        .gap_3()
+                        .px_6()
+                        .py_3()
+                        .border_t_1()
+                        .border_color(theme.border)
+                        .bg(theme.background)
+                        .when(!additional_context.is_empty(), |col| {
+                            col.child(
                                 v_flex()
                                     .gap_1()
                                     .child(
@@ -1264,22 +1465,32 @@ impl TestCaseWriterView {
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.muted_foreground)
-                                            .child("Acceptance Criteria"),
+                                            .child("Additional Context"),
                                     )
                                     .child(
                                         div()
-                                            .max_h(px(90.))
+                                            .max_h(px(100.))
                                             .overflow_y_scrollbar()
-                                            .p_2()
+                                            .p_2p5()
                                             .rounded(theme.radius)
-                                            .bg(theme.sidebar)
                                             .border_1()
                                             .border_color(theme.border)
+                                            .bg(theme.sidebar)
                                             .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child(ac),
+                                            .text_color(theme.foreground)
+                                            .child(additional_context),
                                     ),
                             )
+                        })
+                        .child(if let Some(ticket) = self.fetched_ticket.clone() {
+                            self.render_fetched_ticket_card(ticket, &theme)
+                                .into_any_element()
+                        } else {
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child("Fetching ticket details...")
+                                .into_any_element()
                         }),
                 )
             })
@@ -1436,38 +1647,7 @@ impl TestCaseWriterView {
                             )
                             .into_any_element()
                     } else if self.rows.is_empty() {
-                        v_flex()
-                            .size_full()
-                            .p_8()
-                            .items_center()
-                            .justify_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .size(px(56.))
-                                    .rounded(theme.radius_lg)
-                                    .bg(theme.secondary)
-                                    .text_color(theme.muted_foreground)
-                                    .child(Icon::new(LucideIcon::ClipboardCheck).large()),
-                            )
-                            .child(
-                                div()
-                                    .text_base()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child("No Test Cases Generated Yet"),
-                            )
-                            .child(
-                                div()
-                                    .max_w(px(460.))
-                                    .text_center()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .child("Search for a ticket or enter a Ticket ID on the left, then click Generate Test Cases to stream scenarios here."),
-                            )
-                            .into_any_element()
+                        div().into_any_element()
                     } else {
                         self.render_test_case_table(&theme, cx).into_any_element()
                     },
@@ -1958,18 +2138,53 @@ impl Render for TestCaseWriterView {
                             )),
                     ),
             )
-            .child(
-                div().flex_1().min_h_0().w_full().child(
-                    h_resizable("test-case-writer-split")
+            .child(div().flex_1().min_h_0().w_full().child(
+                if self.stage == TestCaseWriterStage::Idle {
+                    self.render_start_screen(cx)
+                } else {
+                    let view_for_dismiss_err = cx.entity();
+                    let view_for_dismiss_notice = cx.entity();
+                    v_flex()
+                        .size_full()
+                        .child(self.render_context_bar(cx))
+                        .when_some(self.validation_error.clone(), |col, err| {
+                            col.child(render_active_error_banner(
+                                "tc-dismiss-active-error",
+                                err,
+                                move |_, cx| {
+                                    view_for_dismiss_err.update(cx, |this, cx| {
+                                        this.validation_error = None;
+                                        cx.notify();
+                                    });
+                                },
+                                cx,
+                            ))
+                        })
+                        .when_some(self.status_notice.clone(), |col, note| {
+                            col.child(
+                                div().mx_6().mt_3().child(render_notice_banner(
+                                    "tc-dismiss-active-notice",
+                                    note,
+                                    move |_, cx| {
+                                        view_for_dismiss_notice.update(cx, |this, cx| {
+                                            this.status_notice = None;
+                                            cx.notify();
+                                        });
+                                    },
+                                    cx,
+                                )),
+                            )
+                        })
                         .child(
-                            resizable_panel()
-                                .size(px(390.))
-                                .size_range(px(320.)..px(540.))
-                                .child(self.render_left_pane(cx)),
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .w_full()
+                                .child(self.render_right_pane(cx)),
                         )
-                        .child(resizable_panel().child(self.render_right_pane(cx))),
-                ),
-            )
+                        .into_any_element()
+                },
+            ))
     }
 }
 

@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
@@ -27,8 +26,15 @@ use crate::types::{AppSettings, CopilotUsage, DocPageData, StoryData, TicketData
 use crate::ui::components::{
     AutocompleteEvent, AutocompleteInput, AutocompleteOption, DirectIdMode, MarkdownView,
     ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState, normalize_default_model,
-    open_reset_confirm_modal, open_timeout_modal, render_tool_reset_button,
+    open_reset_confirm_modal, open_timeout_modal, render_active_error_banner, render_context_pill,
+    render_notice_banner, render_tool_reset_button,
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StoryWriterStage {
+    Idle,
+    Workspace,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoryCardStatus {
@@ -72,6 +78,8 @@ pub struct StoryWriterView {
     model_dropdown: Entity<ModelDropdown>,
     selected_model: String,
     user_overrode_model: bool,
+    stage: StoryWriterStage,
+    context_expanded: bool,
     stories: Vec<StoryCardItem>,
     next_story_id: usize,
     is_generating: bool,
@@ -197,6 +205,8 @@ impl StoryWriterView {
             model_dropdown,
             selected_model: initial_model,
             user_overrode_model: false,
+            stage: StoryWriterStage::Idle,
+            context_expanded: false,
             stories: Vec::new(),
             next_story_id: 1,
             is_generating: false,
@@ -220,7 +230,7 @@ impl StoryWriterView {
         if self.is_generating || any_creating {
             return ResetState::NeedsConfirmation { is_running: true };
         }
-        if !self.stories.is_empty() {
+        if self.stage == StoryWriterStage::Workspace || !self.stories.is_empty() {
             return ResetState::NeedsConfirmation { is_running: false };
         }
         let has_dirty_inputs = self.page_search.read(cx).has_value(cx)
@@ -303,6 +313,8 @@ impl StoryWriterView {
             dd.set_selected_model(default_model, window, cx);
         });
 
+        self.stage = StoryWriterStage::Idle;
+        self.context_expanded = false;
         self.stories.clear();
         self.is_generating = false;
         self.generation_usage = None;
@@ -628,6 +640,8 @@ impl StoryWriterView {
 
         self.validation_error = None;
         self.status_notice = None;
+        self.stage = StoryWriterStage::Workspace;
+        self.context_expanded = false;
         self.stories.clear();
         self.card_errors.clear();
         self.created_ticket_ids.clear();
@@ -682,6 +696,10 @@ impl StoryWriterView {
                                     return;
                                 }
                                 this.finish_generation_ui(page_gen, feature_gen, cx);
+                                if this.stories.is_empty() {
+                                    this.stage = StoryWriterStage::Idle;
+                                    this.context_expanded = false;
+                                }
                                 this.validation_error = Some(msg);
                                 cx.notify();
                             });
@@ -696,6 +714,10 @@ impl StoryWriterView {
                                     return;
                                 }
                                 this.finish_generation_ui(page_gen, feature_gen, cx);
+                                if this.stories.is_empty() {
+                                    this.stage = StoryWriterStage::Idle;
+                                    this.context_expanded = false;
+                                }
                                 this.validation_error = Some(msg);
                                 cx.notify();
                             });
@@ -802,6 +824,10 @@ impl StoryWriterView {
                                     this.last_db_session_id = db_session_id;
                                     this.generation_usage = Some(usage);
                                     if story_count == 0 {
+                                        if this.stories.is_empty() {
+                                            this.stage = StoryWriterStage::Idle;
+                                            this.context_expanded = false;
+                                        }
                                         this.validation_error = Some(
                                             "Copilot completed without returning any structured user stories. Please check the page content and try again."
                                                 .to_string(),
@@ -817,6 +843,10 @@ impl StoryWriterView {
                                 }
                                 StoryGenerationStreamEvent::TimedOut { timeout_secs } => {
                                     this.finish_generation_ui(page_gen, feature_gen, cx);
+                                    if this.stories.is_empty() {
+                                        this.stage = StoryWriterStage::Idle;
+                                        this.context_expanded = false;
+                                    }
                                     this.validation_error = Some(format!(
                                         "Story generation timed out after {timeout_secs} seconds without Copilot output."
                                     ));
@@ -825,12 +855,20 @@ impl StoryWriterView {
                                 }
                                 StoryGenerationStreamEvent::Cancelled => {
                                     this.finish_generation_ui(page_gen, feature_gen, cx);
+                                    if this.stories.is_empty() {
+                                        this.stage = StoryWriterStage::Idle;
+                                        this.context_expanded = false;
+                                    }
                                     this.status_notice =
                                         Some("Story generation cancelled.".to_string());
                                     cx.notify();
                                 }
                                 StoryGenerationStreamEvent::Error(msg) => {
                                     this.finish_generation_ui(page_gen, feature_gen, cx);
+                                    if this.stories.is_empty() {
+                                        this.stage = StoryWriterStage::Idle;
+                                        this.context_expanded = false;
+                                    }
                                     this.validation_error = Some(msg);
                                     cx.notify();
                                 }
@@ -899,6 +937,10 @@ impl StoryWriterView {
             let page_gen = self.page_fetch_gen;
             let feature_gen = self.feature_fetch_gen;
             self.finish_generation_ui(page_gen, feature_gen, cx);
+            if self.stories.is_empty() {
+                self.stage = StoryWriterStage::Idle;
+                self.context_expanded = false;
+            }
             self.status_notice = Some("Story generation cancelled.".to_string());
             cx.notify();
         }
@@ -1081,8 +1123,126 @@ impl StoryWriterView {
             .detach();
     }
 
-    fn render_left_pane(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render_fetched_feature_card(&self, feature: TicketData, theme: &Theme) -> impl IntoElement {
+        let id_label = feature.id.unwrap_or_default();
+        let preview = strip_html_for_preview(&feature.description);
+        v_flex()
+            .p_3p5()
+            .gap_1p5()
+            .rounded(theme.radius_lg)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .child(Icon::new(LucideIcon::Layers).xsmall())
+                            .child("PARENT FEATURE"),
+                    )
+                    .when(!id_label.is_empty(), |row| {
+                        row.child(
+                            div()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded(theme.radius)
+                                .bg(theme.secondary)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(format!("#{id_label}")),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
+                    .child(feature.title),
+            )
+            .when(!preview.is_empty(), |card| {
+                card.child(
+                    div()
+                        .max_h(px(72.))
+                        .overflow_y_scrollbar()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(preview),
+                )
+            })
+    }
+
+    fn render_fetched_page_card(&self, page: DocPageData, theme: &Theme) -> impl IntoElement {
+        let preview = strip_html_for_preview(&page.body);
+        v_flex()
+            .p_3p5()
+            .gap_2()
+            .rounded(theme.radius_lg)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .child(Icon::new(LucideIcon::FileText).xsmall())
+                            .child("FETCHED PAGE"),
+                    )
+                    .child(
+                        div()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(theme.radius)
+                            .bg(theme.secondary)
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(format!("#{}", page.id)),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
+                    .child(page.title),
+            )
+            .child(
+                div()
+                    .max_h(px(180.))
+                    .overflow_y_scrollbar()
+                    .p_2p5()
+                    .rounded(theme.radius)
+                    .bg(theme.sidebar)
+                    .border_1()
+                    .border_color(theme.border)
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(if preview.is_empty() {
+                        "(Page body is empty)".to_string()
+                    } else {
+                        preview
+                    }),
+            )
+    }
+
+    fn render_start_screen(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
         let settings = &self.app_state.read(cx).settings;
         let docs_configured = settings.sources.docs == "atlassian"
             && settings.connectors.is_atlassian_configured();
@@ -1103,318 +1263,391 @@ impl StoryWriterView {
         let app_state_for_warn = self.app_state.clone();
         let direct_page_id = self.selected_page_id.clone();
         let direct_feature_id = self.selected_feature_id.clone();
+        let can_start = self.selected_page_id.is_some() && self.selected_feature_id.is_some();
 
-        v_flex()
+        div()
             .size_full()
             .overflow_y_scrollbar()
-            .bg(theme.sidebar)
-            .p_5()
-            .gap_4()
-            .when(!docs_configured || !issues_configured, |col| {
-                let mut missing = Vec::new();
-                if !docs_configured {
-                    missing.push("Atlassian Confluence");
-                }
-                if !issues_configured {
-                    missing.push("Issues Tracker (Azure DevOps / GitHub)");
-                }
-                col.child(
-                    v_flex()
-                        .p_3()
-                        .gap_2()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(amber.opacity(0.45))
-                        .bg(amber.opacity(0.08))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1p5()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(amber)
-                                .child(Icon::new(LucideIcon::TriangleAlert).small())
-                                .child("Connector Setup Required"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.foreground)
-                                .child(format!("Missing configuration for: {}.", missing.join(" & "))),
-                        )
-                        .child(
-                            Button::new("story-open-connectors")
-                                .small()
-                                .icon(Icon::new(LucideIcon::Plug).small())
-                                .label("Open Connectors Settings")
-                                .on_click(move |_, _, cx| {
-                                    app_state_for_warn.update(cx, |state, cx| {
-                                        state.navigate_to_settings_tab(SettingsTab::Connectors, cx);
-                                        cx.notify();
-                                    });
-                                }),
-                        ),
-                )
-            })
+            .p_8()
             .child(
                 v_flex()
-                    .gap_1p5()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.foreground)
-                                    .child("Page Search (Confluence)"),
-                            )
-                            .when_some(direct_page_id, |row, page_id| {
-                                row.child(
-                                    Button::new("fetch-page-preview")
-                                        .ghost()
-                                        .xsmall()
-                                        .disabled(self.fetching_page || self.is_generating)
-                                        .loading(self.fetching_page)
-                                        .label("Fetch")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.fetch_page_by_id(&page_id, window, cx);
-                                        })),
-                                )
-                            }),
-                    )
-                    .child(self.page_search.clone()),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.foreground)
-                                    .child(format!("Feature ID / Search ({issue_source_label})")),
-                            )
-                            .when_some(direct_feature_id, |row, feature_id| {
-                                row.child(
-                                    Button::new("fetch-feature-preview")
-                                        .ghost()
-                                        .xsmall()
-                                        .disabled(self.fetching_feature || self.is_generating)
-                                        .loading(self.fetching_feature)
-                                        .label("Fetch")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.fetch_feature_by_id(&feature_id, window, cx);
-                                        })),
-                                )
-                            }),
-                    )
-                    .child(self.feature_search.clone()),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
-                            .child("Additional Context (Optional)"),
-                    )
-                    .child(
-                        Textarea::new(&self.additional_context_input)
-                            .h(px(110.))
-                            .disabled(self.is_generating),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
-                            .child("Copilot Model"),
-                    )
-                    .child(self.model_dropdown.clone()),
-            )
-            .when_some(self.validation_error.clone(), |col, err| {
-                col.child(
-                    h_flex()
-                        .p_3()
-                        .gap_2()
-                        .items_start()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(red.opacity(0.4))
-                        .bg(red.opacity(0.08))
-                        .text_xs()
-                        .text_color(red)
-                        .child(Icon::new(LucideIcon::CircleAlert).small())
-                        .child(div().flex_1().child(err)),
-                )
-            })
-            .when_some(self.status_notice.clone(), |col, note| {
-                col.child(
-                    h_flex()
-                        .p_3()
-                        .gap_2()
-                        .items_start()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(green.opacity(0.4))
-                        .bg(green.opacity(0.08))
-                        .text_xs()
-                        .text_color(green)
-                        .child(Icon::new(LucideIcon::Info).small())
-                        .child(div().flex_1().child(note)),
-                )
-            })
-            .child(
-                div().pt_1().child(if self.is_generating {
-                    Button::new("cancel-stories")
-                        .danger()
-                        .w_full()
-                        .icon(Icon::new(LucideIcon::Square).small())
-                        .label("Cancel Generation")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.cancel_generation(cx);
-                        }))
-                } else {
-                    Button::new("generate-stories")
-                        .primary()
-                        .w_full()
-                        .icon(Icon::new(LucideIcon::Sparkles).small())
-                        .label("Generate Stories")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.handle_generate_stories(window, cx);
-                        }))
-                }),
-            )
-            .when_some(self.fetched_feature.clone(), |col, feature| {
-                let id_label = feature.id.unwrap_or_default();
-                let preview = strip_html_for_preview(&feature.description);
-                col.child(
-                    v_flex()
-                        .p_3p5()
-                        .gap_1p5()
-                        .rounded(theme.radius_lg)
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .justify_between()
+                    .w_full()
+                    .max_w(px(680.))
+                    .mx_auto()
+                    .p_6()
+                    .gap_5()
+                    .rounded(theme.radius_lg)
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.sidebar)
+                    .when(!docs_configured || !issues_configured, |col| {
+                        let mut missing = Vec::new();
+                        if !docs_configured {
+                            missing.push("Atlassian Confluence");
+                        }
+                        if !issues_configured {
+                            missing.push("Issues Tracker (Azure DevOps / GitHub)");
+                        }
+                        col.child(
+                            v_flex()
+                                .p_3()
                                 .gap_2()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(amber.opacity(0.45))
+                                .bg(amber.opacity(0.08))
                                 .child(
                                     h_flex()
                                         .items_center()
                                         .gap_1p5()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme.muted_foreground)
-                                        .child(Icon::new(LucideIcon::Layers).xsmall())
-                                        .child("PARENT FEATURE"),
-                                )
-                                .when(!id_label.is_empty(), |row| {
-                                    row.child(
-                                        div()
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded(theme.radius)
-                                            .bg(theme.secondary)
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .child(format!("#{id_label}")),
-                                    )
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.foreground)
-                                .child(feature.title),
-                        )
-                        .when(!preview.is_empty(), |card| {
-                            card.child(
-                                div()
-                                    .max_h(px(72.))
-                                    .overflow_y_scrollbar()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(preview),
-                            )
-                        }),
-                )
-            })
-            .when_some(self.fetched_page.clone(), |col, page| {
-                let preview = strip_html_for_preview(&page.body);
-                col.child(
-                    v_flex()
-                        .p_3p5()
-                        .gap_2()
-                        .rounded(theme.radius_lg)
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme.muted_foreground)
-                                        .child(Icon::new(LucideIcon::FileText).xsmall())
-                                        .child("FETCHED PAGE"),
+                                        .text_color(amber)
+                                        .child(Icon::new(LucideIcon::TriangleAlert).small())
+                                        .child("Connector Setup Required"),
                                 )
                                 .child(
                                     div()
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded(theme.radius)
-                                        .bg(theme.secondary)
                                         .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(format!("#{}", page.id)),
+                                        .text_color(theme.foreground)
+                                        .child(format!("Missing configuration for: {}.", missing.join(" & "))),
+                                )
+                                .child(
+                                    Button::new("story-open-connectors")
+                                        .small()
+                                        .icon(Icon::new(LucideIcon::Plug).small())
+                                        .label("Open Connectors Settings")
+                                        .on_click(move |_, _, cx| {
+                                            app_state_for_warn.update(cx, |state, cx| {
+                                                state.navigate_to_settings_tab(
+                                                    SettingsTab::Connectors,
+                                                    cx,
+                                                );
+                                                cx.notify();
+                                            });
+                                        }),
                                 ),
                         )
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.foreground)
-                                .child(page.title),
-                        )
-                        .child(
-                            div()
-                                .max_h(px(180.))
-                                .overflow_y_scrollbar()
-                                .p_2p5()
+                    })
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.foreground)
+                                            .child("Page Search (Confluence)"),
+                                    )
+                                    .when_some(direct_page_id, |row, page_id| {
+                                        row.child(
+                                            Button::new("fetch-page-preview")
+                                                .ghost()
+                                                .xsmall()
+                                                .disabled(self.fetching_page || self.is_generating)
+                                                .loading(self.fetching_page)
+                                                .label("Fetch")
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    this.fetch_page_by_id(&page_id, window, cx);
+                                                })),
+                                        )
+                                    }),
+                            )
+                            .child(self.page_search.clone()),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.foreground)
+                                            .child(format!("Feature ID / Search ({issue_source_label})")),
+                                    )
+                                    .when_some(direct_feature_id, |row, feature_id| {
+                                        row.child(
+                                            Button::new("fetch-feature-preview")
+                                                .ghost()
+                                                .xsmall()
+                                                .disabled(self.fetching_feature || self.is_generating)
+                                                .loading(self.fetching_feature)
+                                                .label("Fetch")
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    this.fetch_feature_by_id(&feature_id, window, cx);
+                                                })),
+                                        )
+                                    }),
+                            )
+                            .child(self.feature_search.clone()),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child("Additional Context (Optional)"),
+                            )
+                            .child(
+                                Textarea::new(&self.additional_context_input)
+                                    .h(px(110.))
+                                    .disabled(self.is_generating),
+                            ),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child("Copilot Model"),
+                            )
+                            .child(self.model_dropdown.clone()),
+                    )
+                    .when_some(self.validation_error.clone(), |col, err| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2()
+                                .items_start()
                                 .rounded(theme.radius)
-                                .bg(theme.sidebar)
                                 .border_1()
-                                .border_color(theme.border)
+                                .border_color(red.opacity(0.4))
+                                .bg(red.opacity(0.08))
+                                .text_xs()
+                                .text_color(red)
+                                .child(Icon::new(LucideIcon::CircleAlert).small())
+                                .child(div().flex_1().child(err)),
+                        )
+                    })
+                    .when_some(self.status_notice.clone(), |col, note| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2()
+                                .items_start()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(green.opacity(0.4))
+                                .bg(green.opacity(0.08))
+                                .text_xs()
+                                .text_color(green)
+                                .child(Icon::new(LucideIcon::Info).small())
+                                .child(div().flex_1().child(note)),
+                        )
+                    })
+                    .child(
+                        Button::new("generate-stories")
+                            .primary()
+                            .w_full()
+                            .disabled(!can_start)
+                            .icon(Icon::new(LucideIcon::Sparkles).small())
+                            .label("Generate Stories")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.handle_generate_stories(window, cx);
+                            })),
+                    )
+                    .when_some(self.fetched_feature.clone(), |col, feature| {
+                        col.child(self.render_fetched_feature_card(feature, &theme))
+                    })
+                    .when_some(self.fetched_page.clone(), |col, page| {
+                        col.child(self.render_fetched_page_card(page, &theme))
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn render_context_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let page_id = self
+            .fetched_page
+            .as_ref()
+            .map(|p| p.id.clone())
+            .or_else(|| self.selected_page_id.clone());
+        let feature_id = self
+            .fetched_feature
+            .as_ref()
+            .and_then(|f| f.id.clone())
+            .or_else(|| self.selected_feature_id.clone());
+        let title_line = self
+            .fetched_page
+            .as_ref()
+            .map(|p| p.title.clone())
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| {
+                if self.fetching_page {
+                    "Fetching Confluence page...".to_string()
+                } else {
+                    "Story Generation".to_string()
+                }
+            });
+        let additional_context = self
+            .additional_context_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let chevron = if self.context_expanded {
+            LucideIcon::ChevronUp
+        } else {
+            LucideIcon::ChevronDown
+        };
+
+        v_flex()
+            .w_full()
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.sidebar)
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .px_6()
+                    .py_2p5()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .when_some(page_id, |row, id| {
+                                        row.child(render_context_pill(
+                                            LucideIcon::FileText,
+                                            format!("Page #{id}"),
+                                            false,
+                                            cx,
+                                        ))
+                                    })
+                                    .when_some(feature_id, |row, id| {
+                                        row.child(render_context_pill(
+                                            LucideIcon::Layers,
+                                            format!("Feature #{id}"),
+                                            true,
+                                            cx,
+                                        ))
+                                    })
+                                    .child(render_context_pill(
+                                        LucideIcon::Cpu,
+                                        self.selected_model.clone(),
+                                        false,
+                                        cx,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(title_line),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .flex_shrink_0()
+                            .child(
+                                Button::new("story-toggle-context")
+                                    .ghost()
+                                    .small()
+                                    .icon(Icon::new(chevron).small())
+                                    .label(if self.context_expanded {
+                                        "Hide Details"
+                                    } else {
+                                        "Details"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.context_expanded = !this.context_expanded;
+                                        cx.notify();
+                                    })),
+                            )
+                            .when(self.is_generating, |row| {
+                                row.child(
+                                    Button::new("cancel-stories")
+                                        .danger()
+                                        .small()
+                                        .icon(Icon::new(LucideIcon::Square).small())
+                                        .label("Cancel")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.cancel_generation(cx);
+                                        })),
+                                )
+                            }),
+                    ),
+            )
+            .when(self.context_expanded, |bar| {
+                bar.child(
+                    v_flex()
+                        .gap_3()
+                        .px_6()
+                        .py_3()
+                        .border_t_1()
+                        .border_color(theme.border)
+                        .bg(theme.background)
+                        .when(!additional_context.is_empty(), |col| {
+                            col.child(
+                                v_flex()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.muted_foreground)
+                                            .child("Additional Context"),
+                                    )
+                                    .child(
+                                        div()
+                                            .max_h(px(100.))
+                                            .overflow_y_scrollbar()
+                                            .p_2p5()
+                                            .rounded(theme.radius)
+                                            .border_1()
+                                            .border_color(theme.border)
+                                            .bg(theme.sidebar)
+                                            .text_xs()
+                                            .text_color(theme.foreground)
+                                            .child(additional_context),
+                                    ),
+                            )
+                        })
+                        .child(if let Some(feature) = self.fetched_feature.clone() {
+                            self.render_fetched_feature_card(feature, &theme)
+                                .into_any_element()
+                        } else {
+                            div()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .child(if preview.is_empty() {
-                                    "(Page body is empty)".to_string()
-                                } else {
-                                    preview
-                                }),
-                        ),
+                                .child("Fetching parent feature...")
+                                .into_any_element()
+                        })
+                        .child(if let Some(page) = self.fetched_page.clone() {
+                            self.render_fetched_page_card(page, &theme)
+                                .into_any_element()
+                        } else {
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child("Fetching Confluence page...")
+                                .into_any_element()
+                        }),
                 )
             })
     }
@@ -1561,38 +1794,7 @@ impl StoryWriterView {
                             )
                             .into_any_element()
                     } else if self.stories.is_empty() {
-                        v_flex()
-                            .size_full()
-                            .p_8()
-                            .items_center()
-                            .justify_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .size(px(56.))
-                                    .rounded(theme.radius_lg)
-                                    .bg(theme.secondary)
-                                    .text_color(theme.muted_foreground)
-                                    .child(Icon::new(LucideIcon::FileText).large()),
-                            )
-                            .child(
-                                div()
-                                    .text_base()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child("No Stories Generated Yet"),
-                            )
-                            .child(
-                                div()
-                                    .max_w(px(460.))
-                                    .text_center()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .child("Search for a Confluence page and parent Feature on the left, then click Generate Stories to draft user stories."),
-                            )
-                            .into_any_element()
+                        div().into_any_element()
                     } else {
                         v_flex()
                             .size_full()
@@ -2022,7 +2224,7 @@ impl Render for StoryWriterView {
         let secondary = theme.secondary;
         let accent_fg = theme.accent_foreground;
         let muted_fg = theme.muted_foreground;
-        let radius = theme.radius;
+        let radius_lg = theme.radius_lg;
 
         let settings = &self.app_state.read(cx).settings;
         let connectors_ready = settings.sources.docs == "atlassian"
@@ -2058,7 +2260,7 @@ impl Render for StoryWriterView {
                                     .items_center()
                                     .justify_center()
                                     .size(px(36.))
-                                    .rounded(radius)
+                                    .rounded(radius_lg)
                                     .bg(secondary)
                                     .text_color(accent_fg)
                                     .child(
@@ -2116,18 +2318,53 @@ impl Render for StoryWriterView {
                             )),
                     ),
             )
-            .child(
-                div().flex_1().min_h_0().w_full().child(
-                    h_resizable("story-writer-split")
+            .child(div().flex_1().min_h_0().w_full().child(
+                if self.stage == StoryWriterStage::Idle {
+                    self.render_start_screen(cx)
+                } else {
+                    let view_for_dismiss_err = cx.entity();
+                    let view_for_dismiss_notice = cx.entity();
+                    v_flex()
+                        .size_full()
+                        .child(self.render_context_bar(cx))
+                        .when_some(self.validation_error.clone(), |col, err| {
+                            col.child(render_active_error_banner(
+                                "story-dismiss-active-error",
+                                err,
+                                move |_, cx| {
+                                    view_for_dismiss_err.update(cx, |this, cx| {
+                                        this.validation_error = None;
+                                        cx.notify();
+                                    });
+                                },
+                                cx,
+                            ))
+                        })
+                        .when_some(self.status_notice.clone(), |col, note| {
+                            col.child(
+                                div().mx_6().mt_3().child(render_notice_banner(
+                                    "story-dismiss-active-notice",
+                                    note,
+                                    move |_, cx| {
+                                        view_for_dismiss_notice.update(cx, |this, cx| {
+                                            this.status_notice = None;
+                                            cx.notify();
+                                        });
+                                    },
+                                    cx,
+                                )),
+                            )
+                        })
                         .child(
-                            resizable_panel()
-                                .size(px(380.))
-                                .size_range(px(300.)..px(540.))
-                                .child(self.render_left_pane(cx)),
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .w_full()
+                                .child(self.render_right_pane(cx)),
                         )
-                        .child(resizable_panel().child(self.render_right_pane(cx))),
-                ),
-            )
+                        .into_any_element()
+                },
+            ))
     }
 }
 

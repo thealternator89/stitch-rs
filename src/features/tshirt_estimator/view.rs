@@ -4,14 +4,13 @@ use std::time::Duration;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, ClipboardItem, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, hsla,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, hsla,
     prelude::FluentBuilder as _, px, rgb,
 };
 
@@ -494,136 +493,149 @@ impl TShirtEstimatorView {
         .detach();
     }
 
-    fn render_left_pane(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render_start_screen(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
         let worktree_enabled = self.app_state.read(cx).settings.git_worktree_enabled;
         let red = hsla(0.0, 0.78, 0.55, 1.0);
         let green = hsla(152.0 / 360.0, 0.76, 0.40, 1.0);
+        let can_start = !self.description_input.read(cx).value().trim().is_empty()
+            && !self.repo_path_input.read(cx).value().trim().is_empty();
 
-        v_flex()
+        div()
             .size_full()
             .overflow_y_scrollbar()
-            .bg(theme.sidebar)
-            .p_5()
-            .gap_4()
+            .p_8()
             .child(
                 v_flex()
-                    .gap_1p5()
+                    .w_full()
+                    .max_w(px(680.))
+                    .mx_auto()
+                    .p_6()
+                    .gap_5()
+                    .rounded(theme.radius_lg)
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.sidebar)
                     .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
-                            .child("Proposed Change Description"),
-                    )
-                    .child(Textarea::new(&self.description_input).h(px(190.))),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
-                            .child("Local Repository Path"),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
+                        v_flex()
+                            .gap_1p5()
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&self.repo_path_input)),
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child("Proposed Change Description"),
+                            )
+                            .child(Textarea::new(&self.description_input).h(px(190.))),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child("Local Repository Path"),
                             )
                             .child(
-                                Button::new("browse-tshirt-repo")
-                                    .icon(Icon::new(LucideIcon::FolderOpen).small())
-                                    .label("Browse")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.browse_repo_dir(window, cx);
-                                    })),
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(Input::new(&self.repo_path_input)),
+                                    )
+                                    .child(
+                                        Button::new("browse-tshirt-repo")
+                                            .small()
+                                            .icon(Icon::new(LucideIcon::FolderOpen).small())
+                                            .label("Browse")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.browse_repo_dir(window, cx);
+                                            })),
+                                    ),
                             ),
+                    )
+                    .when(worktree_enabled, |col| {
+                        col.child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme.foreground)
+                                        .child("Git Branch"),
+                                )
+                                .child(Input::new(&self.branch_input))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("Analyzed inside an isolated temporary Git worktree."),
+                                ),
+                        )
+                    })
+                    .child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child("Copilot Model"),
+                            )
+                            .child(self.model_dropdown.clone()),
+                    )
+                    .when_some(self.validation_error.clone(), |col, err| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2()
+                                .items_start()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(red.opacity(0.4))
+                                .bg(red.opacity(0.08))
+                                .text_xs()
+                                .text_color(red)
+                                .child(Icon::new(LucideIcon::CircleAlert).small())
+                                .child(div().flex_1().child(err)),
+                        )
+                    })
+                    .when_some(self.status_notice.clone(), |col, note| {
+                        col.child(
+                            h_flex()
+                                .p_3()
+                                .gap_2()
+                                .items_start()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(green.opacity(0.4))
+                                .bg(green.opacity(0.08))
+                                .text_xs()
+                                .text_color(green)
+                                .child(Icon::new(LucideIcon::Info).small())
+                                .child(div().flex_1().child(note)),
+                        )
+                    })
+                    .child(
+                        Button::new("start-tshirt-estimation")
+                            .primary()
+                            .w_full()
+                            .disabled(!can_start)
+                            .icon(Icon::new(LucideIcon::Play).small())
+                            .label("Start Estimation")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.start_estimation(window, cx);
+                            })),
                     ),
             )
-            .when(worktree_enabled, |col| {
-                col.child(
-                    v_flex()
-                        .gap_1p5()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.foreground)
-                                .child("Git Branch"),
-                        )
-                        .child(Input::new(&self.branch_input))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child("Analyzed inside an isolated temporary Git worktree."),
-                        ),
-                )
-            })
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.foreground)
-                            .child("Copilot Model"),
-                    )
-                    .child(self.model_dropdown.clone()),
-            )
-            .when_some(self.validation_error.clone(), |col, err| {
-                col.child(
-                    h_flex()
-                        .p_3()
-                        .gap_2()
-                        .items_start()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(red.opacity(0.4))
-                        .bg(red.opacity(0.08))
-                        .text_xs()
-                        .text_color(red)
-                        .child(Icon::new(LucideIcon::CircleAlert).small())
-                        .child(div().flex_1().child(err)),
-                )
-            })
-            .when_some(self.status_notice.clone(), |col, note| {
-                col.child(
-                    h_flex()
-                        .p_3()
-                        .gap_2()
-                        .items_start()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(green.opacity(0.4))
-                        .bg(green.opacity(0.08))
-                        .text_xs()
-                        .text_color(green)
-                        .child(Icon::new(LucideIcon::Info).small())
-                        .child(div().flex_1().child(note)),
-                )
-            })
-            .child(
-                div().pt_2().child(
-                    Button::new("start-tshirt-estimation")
-                        .primary()
-                        .w_full()
-                        .icon(Icon::new(LucideIcon::Play).small())
-                        .label("Start Estimation")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.start_estimation(window, cx);
-                        })),
-                ),
-            )
+            .into_any_element()
     }
 
     fn render_context_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -874,39 +886,7 @@ impl TShirtEstimatorView {
         let theme = cx.theme();
 
         match &self.stage {
-            EstimatorStage::Idle => v_flex()
-                .size_full()
-                .p_8()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .bg(theme.background)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(56.))
-                        .rounded(theme.radius_lg)
-                        .bg(theme.secondary)
-                        .text_color(theme.muted_foreground)
-                        .child(Icon::new(LucideIcon::Shirt).large()),
-                )
-                .child(
-                    div()
-                        .text_base()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Ready to Estimate"),
-                )
-                .child(
-                    div()
-                        .max_w(px(440.))
-                        .text_center()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child("Describe the proposed change and choose a local repository on the left. Copilot will inspect the codebase in read-only mode and estimate an XS–XL effort size with detailed reasoning."),
-                )
-                .into_any_element(),
+            EstimatorStage::Idle => div().into_any_element(),
 
             EstimatorStage::Estimating => v_flex()
                 .size_full()
@@ -1204,6 +1184,18 @@ impl TShirtEstimatorView {
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.start_estimation(window, cx);
                                             })),
+                                    )
+                                    .child(
+                                        Button::new("tshirt-error-edit-inputs")
+                                            .ghost()
+                                            .small()
+                                            .icon(Icon::new(LucideIcon::Pencil).small())
+                                            .label("Edit Inputs")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.stage = EstimatorStage::Idle;
+                                                this.context_expanded = false;
+                                                cx.notify();
+                                            })),
                                     ),
                             ),
                     )
@@ -1232,7 +1224,7 @@ impl Render for TShirtEstimatorView {
         let secondary = theme.secondary;
         let accent_fg = theme.accent_foreground;
         let muted_fg = theme.muted_foreground;
-        let radius = theme.radius;
+        let radius_lg = theme.radius_lg;
         let reset_state = self.reset_state(cx);
         let view_for_reset = cx.entity();
 
@@ -1258,7 +1250,7 @@ impl Render for TShirtEstimatorView {
                                     .items_center()
                                     .justify_center()
                                     .size(px(36.))
-                                    .rounded(radius)
+                                    .rounded(radius_lg)
                                     .bg(secondary)
                                     .text_color(accent_fg)
                                     .child(Icon::new(ActiveView::TShirtEstimator.icon()).with_size(Size::Medium)),
@@ -1291,10 +1283,9 @@ impl Render for TShirtEstimatorView {
                     )),
             )
             .child(div().flex_1().min_h_0().w_full().child(
-                if matches!(
-                    self.stage,
-                    EstimatorStage::Estimating | EstimatorStage::Completed(_)
-                ) {
+                if matches!(self.stage, EstimatorStage::Idle) {
+                    self.render_start_screen(cx)
+                } else {
                     v_flex()
                         .size_full()
                         .child(self.render_context_bar(cx))
@@ -1305,16 +1296,6 @@ impl Render for TShirtEstimatorView {
                                 .w_full()
                                 .child(self.render_right_pane(cx)),
                         )
-                        .into_any_element()
-                } else {
-                    h_resizable("tshirt-estimator-split")
-                        .child(
-                            resizable_panel()
-                                .size(px(370.))
-                                .size_range(px(290.)..px(540.))
-                                .child(self.render_left_pane(cx)),
-                        )
-                        .child(resizable_panel().child(self.render_right_pane(cx)))
                         .into_any_element()
                 },
             ))
