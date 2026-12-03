@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 /// Application theme preference (`Auto` follows OS appearance).
@@ -42,8 +43,6 @@ pub struct AppSettings {
     pub test_task_title: String,
     pub connectors: ConnectorsConfig,
     pub sources: SourcesConfig,
-    #[serde(skip)]
-    pub copilot_token: Option<String>,
     pub copilot_model: String,
     pub theme: ThemeMode,
     pub git_worktree_enabled: bool,
@@ -88,7 +87,6 @@ impl Default for AppSettings {
             test_task_title: "Testing".to_string(),
             connectors: ConnectorsConfig::default(),
             sources: SourcesConfig::default(),
-            copilot_token: None,
             copilot_model: "auto".to_string(),
             theme: ThemeMode::Auto,
             git_worktree_enabled: false,
@@ -259,10 +257,90 @@ pub struct ReviewPersona {
     pub guidelines: String,
 }
 
-/// Detailed authentication and runtime metadata returned by `CopilotService::check_auth_status`.
+/// Authentication mechanism that established the active Copilot session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopilotAuthSource {
+    GitHubOAuth,
+    ImplicitCli,
+}
+
+impl CopilotAuthSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::GitHubOAuth => "GitHub Sign-In (Keychain)",
+            Self::ImplicitCli => "CLI (gh / copilot)",
+        }
+    }
+}
+
+/// Persisted GitHub OAuth token metadata stored in the OS Keychain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubOAuthToken {
+    pub access_token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token_expires_at: Option<DateTime<Utc>>,
+}
+
+impl GitHubOAuthToken {
+    /// Returns `true` when the access token is expired or within 5 minutes of expiry.
+    pub fn needs_refresh(&self, now: DateTime<Utc>) -> bool {
+        self.expires_at
+            .is_some_and(|exp| now + Duration::minutes(5) >= exp)
+    }
+
+    /// Returns `true` when a non-empty, unexpired refresh token is available.
+    pub fn can_refresh(&self, now: DateTime<Utc>) -> bool {
+        self.refresh_token
+            .as_deref()
+            .is_some_and(|t| !t.trim().is_empty())
+            && self.refresh_token_expires_at.is_none_or(|exp| exp > now)
+    }
+
+    /// Returns `true` if `required` appears in the comma- or whitespace-separated `scope` string.
+    #[allow(dead_code)]
+    pub fn has_scope(&self, required: &str) -> bool {
+        let required = required.trim();
+        if required.is_empty() {
+            return false;
+        }
+        self.scope.as_deref().is_some_and(|scopes| {
+            scopes
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .any(|s| s == required)
+        })
+    }
+}
+
+/// Interactive GitHub Device Flow login progress displayed in the auth modal.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum GitHubLoginState {
+    #[default]
+    Idle,
+    RequestingCode,
+    AwaitingAuthorization {
+        user_code: String,
+        verification_uri: String,
+        expires_at: DateTime<Utc>,
+        copied: bool,
+    },
+    Verifying,
+    Failed(String),
+}
+
+/// Detailed authentication and runtime metadata returned by `CopilotService::resolve_and_check_auth`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CopilotAuthInfo {
     pub is_authenticated: bool,
+    pub auth_source: Option<CopilotAuthSource>,
     pub login: Option<String>,
     pub auth_type: Option<String>,
     pub host: Option<String>,
@@ -927,5 +1005,49 @@ mod tests {
             make_comment(ReviewCommentType::Line, Some(5), Some(empty_ctx)).target_line_length(),
             Some(0)
         );
+    }
+
+    #[test]
+    fn github_oauth_token_refresh_and_scope_helpers() {
+        let now = Utc::now();
+
+        let non_expiring = GitHubOAuthToken {
+            access_token: "gho_123".to_string(),
+            token_type: Some("bearer".to_string()),
+            scope: Some("read:user,repo".to_string()),
+            expires_at: None,
+            refresh_token: None,
+            refresh_token_expires_at: None,
+        };
+        assert!(!non_expiring.needs_refresh(now));
+        assert!(!non_expiring.can_refresh(now));
+        assert!(non_expiring.has_scope("repo"));
+        assert!(non_expiring.has_scope("read:user"));
+        assert!(!non_expiring.has_scope("admin:org"));
+
+        let fresh = GitHubOAuthToken {
+            access_token: "ghu_fresh".to_string(),
+            token_type: None,
+            scope: Some("read:user repo".to_string()),
+            expires_at: Some(now + Duration::minutes(10)),
+            refresh_token: Some("ghr_abc".to_string()),
+            refresh_token_expires_at: Some(now + Duration::days(30)),
+        };
+        assert!(!fresh.needs_refresh(now));
+        assert!(fresh.can_refresh(now));
+        assert!(fresh.has_scope("repo"));
+
+        let within_window = GitHubOAuthToken {
+            expires_at: Some(now + Duration::minutes(4)),
+            ..fresh.clone()
+        };
+        assert!(within_window.needs_refresh(now));
+
+        let expired_refresh = GitHubOAuthToken {
+            refresh_token_expires_at: Some(now - Duration::seconds(1)),
+            ..within_window
+        };
+        assert!(expired_refresh.needs_refresh(now));
+        assert!(!expired_refresh.can_refresh(now));
     }
 }

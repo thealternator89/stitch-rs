@@ -114,7 +114,7 @@ Stitch is a native Rust AI-powered desktop assistant for senior engineers, techn
 ### Prerequisites
 
 - [Rust toolchain](https://rustup.rs/) (stable, with edition 2024 support)
-- **GitHub Copilot** access, authenticated on your machine (e.g. `gh auth login` or `copilot auth signin`)
+- **GitHub Copilot** access — sign in directly inside Stitch with **Login with GitHub** (GitHub OAuth Device Flow, stored in your OS keychain), or fall back to local CLI credentials (`gh auth login` / `copilot auth signin`)
 - **Git** on your `PATH`
 - **Azure DevOps / GitHub PAT** with read/write access to work items/issues and pull requests
 - **Confluence API token** (paired with your Atlassian login email)
@@ -122,7 +122,8 @@ Stitch is a native Rust AI-powered desktop assistant for senior engineers, techn
 ### Build and Run
 
 ```bash
-cargo run --release
+# Optional: supply your GitHub OAuth App Client ID (or set GITHUB_OAUTH_CLIENT_ID in src/infrastructure/constants.rs)
+STITCH_GITHUB_CLIENT_ID=Iv23li... cargo run --release
 ```
 
 ### Development

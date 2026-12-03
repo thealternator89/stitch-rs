@@ -18,15 +18,17 @@ use gpui_kit::{
 
 use crate::app_state::{
     ActiveView, AppState, check_for_updates, install_ready_update, refresh_copilot_status,
+    sign_out_github, start_github_device_login,
 };
 use crate::features::settings::connectors::ConnectorsSettingsView;
 use crate::features::settings::pr_reviewer::PrReviewerSettingsView;
 use crate::features::settings::prompts::PromptsSettingsView;
-use crate::infrastructure::constants::APP_VERSION;
+use crate::infrastructure::constants::{APP_VERSION, resolve_github_client_id};
 use crate::infrastructure::git::GitService;
 use crate::infrastructure::runtime::spawn_tokio;
 use crate::infrastructure::updater::UpdateStatus;
 use crate::types::{AppSettings, CopilotAuthStatus, ThemeMode};
+use crate::ui::components::auth_modal::open_copilot_auth_modal;
 use crate::ui::components::{
     ModelDropdown, ModelDropdownEvent, ModelDropdownMode, open_update_modal,
 };
@@ -81,12 +83,6 @@ impl SettingsTab {
     }
 }
 
-#[derive(Debug, Clone)]
-enum TokenFeedback {
-    Saved(String),
-    Error(String),
-}
-
 pub struct SettingsView {
     app_state: Entity<AppState>,
     git_service: Arc<GitService>,
@@ -97,9 +93,7 @@ pub struct SettingsView {
     worktree_dir_input: Entity<InputState>,
     solution_design_dir_input: Entity<InputState>,
     last_synced_solution_design_dir: Option<PathBuf>,
-    copilot_token_input: Entity<InputState>,
     default_model_dropdown: Entity<ModelDropdown>,
-    token_feedback: Option<TokenFeedback>,
     orphaned_worktrees: Vec<PathBuf>,
     scanning_worktrees: bool,
     cleaning_worktrees: bool,
@@ -127,7 +121,6 @@ impl SettingsView {
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
 
-        let initial_token = initial_settings.copilot_token.clone().unwrap_or_default();
         let initial_model = initial_settings.copilot_model.clone();
 
         let worktree_dir_input = cx.new(|cx| {
@@ -140,13 +133,6 @@ impl SettingsView {
             InputState::new(window, cx)
                 .placeholder("Select or enter a base directory for Solution Designer projects...")
                 .default_value(initial_solution_design_dir)
-        });
-
-        let copilot_token_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Optional GitHub token (stored securely in OS Keychain)")
-                .masked(true)
-                .default_value(initial_token)
         });
 
         let default_model_dropdown = cx.new(|cx| {
@@ -192,13 +178,6 @@ impl SettingsView {
             },
         );
 
-        let token_sub =
-            cx.subscribe_in(&copilot_token_input, window, |this, _, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.save_copilot_token(window, cx);
-                }
-            });
-
         let model_sub = cx.subscribe(&default_model_dropdown, |this, _, event, cx| {
             let ModelDropdownEvent::Changed(model_id) = event;
             let model_id = model_id.clone();
@@ -231,9 +210,7 @@ impl SettingsView {
             worktree_dir_input,
             solution_design_dir_input,
             last_synced_solution_design_dir: initial_solution_design_dir_path,
-            copilot_token_input,
             default_model_dropdown,
-            token_feedback: None,
             orphaned_worktrees: Vec::new(),
             scanning_worktrees: false,
             cleaning_worktrees: false,
@@ -242,7 +219,6 @@ impl SettingsView {
                 state_sub,
                 worktree_sub,
                 solution_design_sub,
-                token_sub,
                 model_sub,
             ],
         };
@@ -580,46 +556,6 @@ impl SettingsView {
             }
             cx.notify();
         });
-    }
-
-    fn save_copilot_token(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let raw = self.copilot_token_input.read(cx).value().to_string();
-        let trimmed = raw.trim().to_string();
-        let next_token = if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.clone())
-        };
-
-        if raw != trimmed {
-            self.copilot_token_input.update(cx, |input, cx| {
-                input.set_value(trimmed.clone(), window, cx);
-            });
-        }
-
-        let save_res = self.app_state.update(cx, |state, cx| {
-            state.settings.copilot_token = next_token.clone();
-            let res = state.save_settings();
-            cx.notify();
-            res
-        });
-
-        match save_res {
-            Ok(()) => {
-                self.token_feedback = Some(TokenFeedback::Saved(if next_token.is_some() {
-                    "Copilot token saved securely to OS Keychain.".to_string()
-                } else {
-                    "Copilot token cleared from OS Keychain.".to_string()
-                }));
-                refresh_copilot_status(self.app_state.clone(), true, false, window, cx);
-            }
-            Err(err) => {
-                self.token_feedback = Some(TokenFeedback::Error(format!(
-                    "Failed to save token to OS Keychain: {err}"
-                )));
-            }
-        }
-        cx.notify();
     }
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1323,6 +1259,8 @@ impl SettingsView {
         let theme = cx.theme();
         let state = self.app_state.read(cx);
         let auth_status = state.copilot_auth.clone();
+        let has_stored_oauth = state.has_stored_github_oauth_token;
+        let client_id_configured = resolve_github_client_id().is_some();
         let models = state.copilot_models.clone();
         let models_loading = state.models_loading;
         let models_error = state.models_error.clone();
@@ -1331,7 +1269,6 @@ impl SettingsView {
         let is_checking = matches!(auth_status, CopilotAuthStatus::Checking);
         let green = hsla(152.0 / 360.0, 0.76, 0.40, 1.0);
         let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
-        let red = hsla(0.0, 0.78, 0.55, 1.0);
 
         let (dot_color, badge_label, auth_info, auth_error) = match &auth_status {
             CopilotAuthStatus::Checking => (None, "Checking Auth...".to_string(), None, None),
@@ -1349,6 +1286,8 @@ impl SettingsView {
         };
 
         let app_state_for_auth = self.app_state.clone();
+        let app_state_for_login = self.app_state.clone();
+        let app_state_for_signout = self.app_state.clone();
         let app_state_for_models = self.app_state.clone();
 
         let metadata_row = |label: &'static str, value: String| {
@@ -1382,7 +1321,7 @@ impl SettingsView {
                         div()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child("Manage Copilot authentication, personal token overrides, default model selection, and available models."),
+                            .child("Manage GitHub sign-in, Copilot authentication status, default model selection, and available models."),
                     ),
             )
             // Card 1: Authentication Status
@@ -1429,26 +1368,71 @@ impl SettingsView {
                                     ),
                             )
                             .child(
-                                Button::new("settings-check-auth")
-                                    .primary()
-                                    .small()
-                                    .disabled(is_checking)
-                                    .loading(is_checking)
-                                    .icon(Icon::new(LucideIcon::RefreshCw).small())
-                                    .label("Check Auth Status")
-                                    .on_click(move |_, window, cx| {
-                                        refresh_copilot_status(
-                                            app_state_for_auth.clone(),
-                                            true,
-                                            false,
-                                            window,
-                                            cx,
-                                        );
-                                    }),
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(if has_stored_oauth {
+                                        Button::new("settings-github-signout")
+                                            .ghost()
+                                            .small()
+                                            .disabled(is_checking)
+                                            .label("Sign Out")
+                                            .on_click(move |_, window, cx| {
+                                                sign_out_github(
+                                                    app_state_for_signout.clone(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            })
+                                            .into_any_element()
+                                    } else {
+                                        Button::new("settings-github-login")
+                                            .primary()
+                                            .small()
+                                            .disabled(is_checking || !client_id_configured)
+                                            .icon(Icon::new(LucideIcon::KeyRound).small())
+                                            .label("Login with GitHub")
+                                            .on_click(move |_, window, cx| {
+                                                app_state_for_login.update(cx, |state, cx| {
+                                                    state.auth_modal_open = true;
+                                                    cx.notify();
+                                                });
+                                                open_copilot_auth_modal(
+                                                    app_state_for_login.clone(),
+                                                    window,
+                                                    cx,
+                                                );
+                                                start_github_device_login(
+                                                    app_state_for_login.clone(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            })
+                                            .into_any_element()
+                                    })
+                                    .child(
+                                        Button::new("settings-check-auth")
+                                            .ghost()
+                                            .small()
+                                            .disabled(is_checking)
+                                            .loading(is_checking)
+                                            .icon(Icon::new(LucideIcon::RefreshCw).small())
+                                            .label("Check Auth Status")
+                                            .on_click(move |_, window, cx| {
+                                                refresh_copilot_status(
+                                                    app_state_for_auth.clone(),
+                                                    true,
+                                                    false,
+                                                    window,
+                                                    cx,
+                                                );
+                                            }),
+                                    ),
                             ),
                     )
                     .when_some(auth_info.clone(), |card, info| {
-                        let has_meta = info.login.is_some()
+                        let has_meta = info.auth_source.is_some()
+                            || info.login.is_some()
                             || info.auth_type.is_some()
                             || info.host.is_some()
                             || info.cli_version.is_some()
@@ -1462,6 +1446,12 @@ impl SettingsView {
                                     .bg(theme.background)
                                     .border_1()
                                     .border_color(theme.border)
+                                    .when_some(info.auth_source, |list, source| {
+                                        list.child(metadata_row(
+                                            "Auth Source",
+                                            source.label().to_string(),
+                                        ))
+                                    })
                                     .when_some(info.login.clone(), |list, login| {
                                         list.child(metadata_row("Account", format!("@{login}")))
                                     })
@@ -1506,13 +1496,13 @@ impl SettingsView {
                                         div()
                                             .text_xs()
                                             .text_color(theme.muted_foreground)
-                                            .child("Run `copilot auth signin` or `gh auth login` in your terminal, or save a personal Copilot token below."),
+                                            .child("Click \"Login with GitHub\" above, or run `copilot auth signin` / `gh auth login` in your terminal and click Check Auth Status."),
                                     ),
                             )
                         },
                     ),
             )
-            // Card 2: Copilot Token & Default Model
+            // Card 2: Default Model
             .child(
                 v_flex()
                     .p_5()
@@ -1521,59 +1511,6 @@ impl SettingsView {
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.sidebar)
-                    .child(
-                        v_flex()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Copilot Token (Optional Override)"),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child("Leave blank to use your signed-in Copilot / GitHub CLI credentials. Tokens are stored in your OS Keychain and never written to settings.json."),
-                            )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div().flex_1().min_w_0().child(
-                                            Input::new(&self.copilot_token_input)
-                                                .mask_toggle()
-                                                .cleanable(true),
-                                        ),
-                                    )
-                                    .child(
-                                        Button::new("save-copilot-token")
-                                            .primary()
-                                            .icon(Icon::new(LucideIcon::KeyRound).small())
-                                            .label("Save Token")
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.save_copilot_token(window, cx);
-                                            })),
-                                    ),
-                            )
-                            .when_some(self.token_feedback.clone(), |col, feedback| {
-                                let (msg, color, icon) = match feedback {
-                                    TokenFeedback::Saved(m) => (m, green, LucideIcon::Check),
-                                    TokenFeedback::Error(m) => (m, red, LucideIcon::TriangleAlert),
-                                };
-                                col.child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .text_xs()
-                                        .text_color(color)
-                                        .child(Icon::new(icon).xsmall())
-                                        .child(msg),
-                                )
-                            }),
-                    )
-                    .child(div().h(px(1.)).w_full().bg(theme.border))
                     .child(
                         v_flex()
                             .gap_2()

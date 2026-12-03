@@ -234,7 +234,6 @@ async fn run_estimation_task(
 
     let session = match copilot
         .create_session(SessionOptions {
-            token: req.settings.copilot_token.clone(),
             model: Some(effective_model),
             working_directory: Some(effective_repo_path),
             tools: vec![create_report_intent_tool()],

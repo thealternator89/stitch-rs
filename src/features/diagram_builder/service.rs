@@ -261,7 +261,6 @@ impl DiagramBuilderService {
             let session = match service
                 .copilot
                 .create_session(SessionOptions {
-                    token: req.settings.copilot_token.clone(),
                     model: Some(effective_model),
                     working_directory: req.project_dir.clone(),
                     tools: vec![create_report_intent_tool()],
@@ -518,7 +517,6 @@ impl DiagramBuilderService {
         let session = match self
             .copilot
             .create_session(SessionOptions {
-                token: settings.copilot_token,
                 model: Some(effective_model),
                 working_directory: project_dir,
                 tools: vec![create_report_intent_tool()],

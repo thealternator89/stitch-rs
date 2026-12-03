@@ -110,13 +110,11 @@ async fn run_prompt_complexity_check(
     copilot: Arc<CopilotService>,
     prompt_to_check: &str,
     custom_inputs: &[(&str, &str)],
-    settings: &AppSettings,
 ) -> anyhow::Result<PromptValidationResult> {
     let meta_prompt = build_prompt_complexity_check_prompt(prompt_to_check, custom_inputs);
 
     let session = copilot
         .create_session(SessionOptions {
-            token: settings.copilot_token.clone(),
             model: Some("auto".to_string()),
             working_directory: None,
             tools: Vec::new(),
@@ -144,7 +142,7 @@ async fn run_prompt_complexity_check(
 pub async fn check_story_writer_prompt_complexity(
     copilot: Arc<CopilotService>,
     prompts: &StoryWriterPrompts,
-    settings: &AppSettings,
+    _settings: &AppSettings,
 ) -> anyhow::Result<PromptValidationResult> {
     let custom_inputs = [
         ("general", prompts.general.as_str()),
@@ -164,13 +162,13 @@ pub async fn check_story_writer_prompt_complexity(
         "[Additional Context Placeholder]",
         prompts,
     );
-    run_prompt_complexity_check(copilot, &prompt_to_check, &custom_inputs, settings).await
+    run_prompt_complexity_check(copilot, &prompt_to_check, &custom_inputs).await
 }
 
 pub async fn check_test_case_writer_prompt_complexity(
     copilot: Arc<CopilotService>,
     prompts: &TestCaseWriterPrompts,
-    settings: &AppSettings,
+    _settings: &AppSettings,
 ) -> anyhow::Result<PromptValidationResult> {
     let custom_inputs = [
         ("general", prompts.general.as_str()),
@@ -192,7 +190,7 @@ pub async fn check_test_case_writer_prompt_complexity(
         "[Additional Context Placeholder]",
         prompts,
     );
-    run_prompt_complexity_check(copilot, &prompt_to_check, &custom_inputs, settings).await
+    run_prompt_complexity_check(copilot, &prompt_to_check, &custom_inputs).await
 }
 
 #[cfg(test)]

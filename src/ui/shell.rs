@@ -23,6 +23,7 @@ use crate::infrastructure::constants::APP_VERSION;
 use crate::infrastructure::runtime::spawn_tokio;
 use crate::infrastructure::updater::UpdateStatus;
 use crate::types::{CopilotAuthStatus, ThemeMode};
+use crate::ui::components::auth_modal::open_copilot_auth_modal;
 use crate::ui::components::{open_update_modal, render_usage_stats_toast};
 
 const REPORT_ISSUE_URL: &str = "https://github.com/thealternator89/stitch-rs/issues";
@@ -337,10 +338,19 @@ impl WorkspaceShell {
             .cursor_pointer()
             .hover(|style| style.bg(cx.theme().secondary_hover))
             .on_click(move |_, window, cx| {
-                if matches!(
-                    app_state_for_auth.read(cx).copilot_auth,
-                    CopilotAuthStatus::Checking
-                ) {
+                let auth_status = app_state_for_auth.read(cx).copilot_auth.clone();
+                if matches!(auth_status, CopilotAuthStatus::Checking) {
+                    return;
+                }
+                if matches!(auth_status, CopilotAuthStatus::Disconnected { .. }) {
+                    let already_open = app_state_for_auth.read(cx).auth_modal_open;
+                    if !already_open {
+                        app_state_for_auth.update(cx, |state, cx| {
+                            state.auth_modal_open = true;
+                            cx.notify();
+                        });
+                        open_copilot_auth_modal(app_state_for_auth.clone(), window, cx);
+                    }
                     return;
                 }
                 refresh_copilot_status(app_state_for_auth.clone(), true, false, window, cx);

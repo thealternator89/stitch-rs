@@ -20,10 +20,11 @@ use crate::features::{
     test_case_writer::TestCaseWriterView,
     tshirt_estimator::TShirtEstimatorView,
 };
-use crate::infrastructure::constants::APP_VERSION;
+use crate::infrastructure::constants::{APP_VERSION, resolve_github_client_id};
 use crate::infrastructure::copilot::CopilotService;
 use crate::infrastructure::database::UsageDatabase;
 use crate::infrastructure::git::GitService;
+use crate::infrastructure::github_oauth::{DevicePollError, GitHubAuthService};
 use crate::infrastructure::runtime::spawn_tokio;
 use crate::infrastructure::settings::SettingsStore;
 use crate::infrastructure::updater::{
@@ -31,7 +32,7 @@ use crate::infrastructure::updater::{
 };
 use crate::types::{
     AppSettings, CopilotAuthInfo, CopilotAuthStatus, CopilotModelInfo, CopilotUsage,
-    LifecycleGroup, ThemeMode, resolve_billing_multiplier,
+    GitHubLoginState, LifecycleGroup, ThemeMode, resolve_billing_multiplier,
 };
 use crate::ui::components::UsageToastData;
 use crate::ui::components::auth_modal::open_copilot_auth_modal;
@@ -160,6 +161,7 @@ pub struct AppState {
     pub active_view: ActiveView,
     pub settings_store: Arc<SettingsStore>,
     pub settings: AppSettings,
+    pub github_auth: Arc<GitHubAuthService>,
     pub copilot_service: Arc<CopilotService>,
     pub git_service: Arc<GitService>,
     pub usage_db: Arc<UsageDatabase>,
@@ -172,6 +174,9 @@ pub struct AppState {
     pub models_error: Option<String>,
     pub startup_auth_modal_shown: bool,
     pub auth_modal_open: bool,
+    pub github_login_state: GitHubLoginState,
+    pub github_login_cancel: Option<tokio::sync::watch::Sender<bool>>,
+    pub has_stored_github_oauth_token: bool,
     pub active_tasks: HashMap<ActiveView, String>,
     pub task_progress: HashMap<ActiveView, f32>,
     pub active_usage_toast: Option<UsageToastData>,
@@ -199,7 +204,9 @@ impl AppState {
 
             let settings_store = Arc::new(SettingsStore::new());
             let mut settings = settings_store.load();
-            let copilot_service = Arc::new(CopilotService::new());
+            let github_auth = Arc::new(GitHubAuthService::new(settings_store.clone()));
+            let has_stored_github_oauth_token = github_auth.has_stored_token();
+            let copilot_service = Arc::new(CopilotService::new(github_auth.clone()));
             let git_service = Arc::new(GitService::new());
             let updater_service = Arc::new(UpdaterService::new());
             let update_status = match updater_service.mode() {
@@ -329,6 +336,7 @@ impl AppState {
                 active_view: ActiveView::default(),
                 settings_store,
                 settings,
+                github_auth,
                 copilot_service,
                 git_service,
                 usage_db,
@@ -341,6 +349,9 @@ impl AppState {
                 models_error: None,
                 startup_auth_modal_shown: false,
                 auth_modal_open: false,
+                github_login_state: GitHubLoginState::Idle,
+                github_login_cancel: None,
+                has_stored_github_oauth_token,
                 active_tasks: HashMap::new(),
                 task_progress: HashMap::new(),
                 active_usage_toast: None,
@@ -604,6 +615,14 @@ impl AppState {
         self.version_updated_from = None;
     }
 
+    /// Cancels any in-flight GitHub OAuth Device Flow polling and resets login UI state.
+    pub fn cancel_github_login(&mut self) {
+        if let Some(tx) = self.github_login_cancel.take() {
+            let _ = tx.send(true);
+        }
+        self.github_login_state = GitHubLoginState::Idle;
+    }
+
     pub fn skip_update_version(&mut self, version: String) {
         self.settings.updates.skipped_version = Some(version);
         if let Err(err) = self.save_settings() {
@@ -661,7 +680,7 @@ pub fn apply_theme(mode: ThemeMode, window: Option<&mut Window>, cx: &mut App) {
     }
 }
 
-/// Runs `CopilotService::check_auth_status` and (when authenticated) `list_models` in the background.
+/// Runs `CopilotService::resolve_and_check_auth` and (when authenticated) `list_models` in the background.
 pub fn refresh_copilot_status(
     app_state: Entity<AppState>,
     force_refresh_models: bool,
@@ -669,37 +688,35 @@ pub fn refresh_copilot_status(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (service, token) = app_state.update(cx, |state, cx| {
+    let (service, github_auth) = app_state.update(cx, |state, cx| {
         state.copilot_auth = CopilotAuthStatus::Checking;
         state.models_loading = true;
         state.models_error = None;
         cx.notify();
-        (
-            state.copilot_service.clone(),
-            state.settings.copilot_token.clone(),
-        )
+        (state.copilot_service.clone(), state.github_auth.clone())
     });
 
     window
         .spawn(cx, async move |cx| {
             let service_for_auth = service.clone();
-            let token_for_auth = token.clone();
             let auth_res: Result<CopilotAuthInfo, String> =
-                match spawn_tokio(
-                    async move { service_for_auth.check_auth_status(token_for_auth).await },
-                )
-                .await
+                match spawn_tokio(async move { service_for_auth.resolve_and_check_auth().await })
+                    .await
                 {
                     Ok(Ok(info)) => Ok(info),
                     Ok(Err(err)) => Err(err.to_string()),
                     Err(err) => Err(err.to_string()),
                 };
+            let has_stored_token = github_auth.has_stored_token();
 
             match auth_res {
                 Ok(info) if info.is_authenticated => {
                     let _ = cx.update(|window, cx| {
                         let should_close_modal = app_state.update(cx, |state, cx| {
                             state.copilot_auth = CopilotAuthStatus::Connected(info);
+                            state.has_stored_github_oauth_token = has_stored_token;
+                            state.github_login_cancel = None;
+                            state.github_login_state = GitHubLoginState::Idle;
                             let was_open = state.auth_modal_open;
                             state.auth_modal_open = false;
                             cx.notify();
@@ -711,13 +728,8 @@ pub fn refresh_copilot_status(
                     });
 
                     let service_for_models = service.clone();
-                    let token_for_models = token.clone();
                     let models_res: Result<Vec<CopilotModelInfo>, String> = match spawn_tokio(
-                        async move {
-                            service_for_models
-                                .list_models(token_for_models, force_refresh_models)
-                                .await
-                        },
+                        async move { service_for_models.list_models(force_refresh_models).await },
                     )
                     .await
                     {
@@ -746,6 +758,14 @@ pub fn refresh_copilot_status(
                     let msg = info.status_message.clone();
                     let _ = cx.update(|window, cx| {
                         let should_open_modal = app_state.update(cx, |state, cx| {
+                            state.has_stored_github_oauth_token = has_stored_token;
+                            if matches!(state.github_login_state, GitHubLoginState::Verifying) {
+                                state.github_login_state = GitHubLoginState::Failed(
+                                    msg.clone().unwrap_or_else(|| {
+                                        "Signed in to GitHub, but GitHub Copilot is not active for this account.".to_string()
+                                    }),
+                                );
+                            }
                             state.copilot_auth = CopilotAuthStatus::Disconnected {
                                 info: Some(info),
                                 error: None,
@@ -771,6 +791,10 @@ pub fn refresh_copilot_status(
                 Err(err) => {
                     let _ = cx.update(|window, cx| {
                         let should_open_modal = app_state.update(cx, |state, cx| {
+                            state.has_stored_github_oauth_token = has_stored_token;
+                            if matches!(state.github_login_state, GitHubLoginState::Verifying) {
+                                state.github_login_state = GitHubLoginState::Failed(err.clone());
+                            }
                             state.copilot_auth = CopilotAuthStatus::Disconnected {
                                 info: None,
                                 error: Some(err.clone()),
@@ -794,6 +818,184 @@ pub fn refresh_copilot_status(
                     });
                 }
             }
+        })
+        .detach();
+}
+
+/// Starts GitHub's secretless OAuth Device Flow, opens the browser, polls for authorization,
+/// persists the token to OS Keychain, and re-runs `refresh_copilot_status`.
+pub fn start_github_device_login(
+    app_state: Entity<AppState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(client_id) = resolve_github_client_id() else {
+        app_state.update(cx, |state, cx| {
+            state.github_login_state = GitHubLoginState::Failed(
+                "GitHub OAuth Client ID is not configured. Set GITHUB_OAUTH_CLIENT_ID in constants.rs or STITCH_GITHUB_CLIENT_ID in the environment.".to_string(),
+            );
+            cx.notify();
+        });
+        return;
+    };
+
+    let (github_auth, cancel_rx) = app_state.update(cx, |state, cx| {
+        state.cancel_github_login();
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        state.github_login_cancel = Some(tx);
+        state.github_login_state = GitHubLoginState::RequestingCode;
+        cx.notify();
+        (state.github_auth.clone(), rx)
+    });
+
+    window
+        .spawn(cx, async move |cx| {
+            let auth_for_code = github_auth.clone();
+            let client_id_for_code = client_id.clone();
+            let code_res = spawn_tokio(async move {
+                auth_for_code
+                    .oauth_client()
+                    .request_device_code(&client_id_for_code, None)
+                    .await
+            })
+            .await;
+
+            let device = match code_res {
+                Ok(Ok(device)) => device,
+                Ok(Err(err)) => {
+                    let _ = cx.update(|_, cx| {
+                        app_state.update(cx, |state, cx| {
+                            if !*cancel_rx.borrow() {
+                                state.github_login_cancel = None;
+                                state.github_login_state =
+                                    GitHubLoginState::Failed(err.to_string());
+                                cx.notify();
+                            }
+                        });
+                    });
+                    return;
+                }
+                Err(err) => {
+                    let _ = cx.update(|_, cx| {
+                        app_state.update(cx, |state, cx| {
+                            if !*cancel_rx.borrow() {
+                                state.github_login_cancel = None;
+                                state.github_login_state =
+                                    GitHubLoginState::Failed(err.to_string());
+                                cx.notify();
+                            }
+                        });
+                    });
+                    return;
+                }
+            };
+
+            if *cancel_rx.borrow() {
+                return;
+            }
+
+            let verification_uri = device.verification_uri.clone();
+            let user_code = device.user_code.clone();
+            let expires_at = Utc::now() + chrono::Duration::seconds(device.expires_in as i64);
+
+            let _ = cx.update(|_, cx| {
+                app_state.update(cx, |state, cx| {
+                    state.github_login_state = GitHubLoginState::AwaitingAuthorization {
+                        user_code,
+                        verification_uri,
+                        expires_at,
+                        copied: false,
+                    };
+                    cx.notify();
+                });
+            });
+
+            let auth_for_poll = github_auth.clone();
+            let poll_res = spawn_tokio(async move {
+                auth_for_poll
+                    .oauth_client()
+                    .poll_for_token(&client_id, &device, cancel_rx)
+                    .await
+            })
+            .await;
+
+            match poll_res {
+                Ok(Ok(token)) => {
+                    if let Err(err) = github_auth.save_token(&token) {
+                        let _ = cx.update(|_, cx| {
+                            app_state.update(cx, |state, cx| {
+                                state.github_login_cancel = None;
+                                state.github_login_state = GitHubLoginState::Failed(format!(
+                                    "Signed in to GitHub, but failed to store token in OS Keychain: {err}"
+                                ));
+                                cx.notify();
+                            });
+                        });
+                        return;
+                    }
+
+                    let _ = cx.update(|window, cx| {
+                        app_state.update(cx, |state, cx| {
+                            state.github_login_cancel = None;
+                            state.has_stored_github_oauth_token = true;
+                            state.github_login_state = GitHubLoginState::Verifying;
+                            cx.notify();
+                        });
+                        refresh_copilot_status(app_state.clone(), true, false, window, cx);
+                    });
+                }
+                Ok(Err(DevicePollError::Cancelled)) => {
+                    let _ = cx.update(|_, cx| {
+                        app_state.update(cx, |state, cx| {
+                            state.github_login_cancel = None;
+                            if !matches!(state.github_login_state, GitHubLoginState::Idle) {
+                                state.github_login_state = GitHubLoginState::Idle;
+                            }
+                            cx.notify();
+                        });
+                    });
+                }
+                Ok(Err(err)) => {
+                    let _ = cx.update(|_, cx| {
+                        app_state.update(cx, |state, cx| {
+                            state.github_login_cancel = None;
+                            state.github_login_state = GitHubLoginState::Failed(err.to_string());
+                            cx.notify();
+                        });
+                    });
+                }
+                Err(err) => {
+                    let _ = cx.update(|_, cx| {
+                        app_state.update(cx, |state, cx| {
+                            state.github_login_cancel = None;
+                            state.github_login_state = GitHubLoginState::Failed(err.to_string());
+                            cx.notify();
+                        });
+                    });
+                }
+            }
+        })
+        .detach();
+}
+
+/// Clears the stored GitHub OAuth token and re-runs `refresh_copilot_status` (falling back to CLI auth).
+pub fn sign_out_github(app_state: Entity<AppState>, window: &mut Window, cx: &mut App) {
+    let copilot_service = app_state.update(cx, |state, cx| {
+        state.cancel_github_login();
+        cx.notify();
+        state.copilot_service.clone()
+    });
+
+    window
+        .spawn(cx, async move |cx| {
+            let _ = spawn_tokio(async move { copilot_service.sign_out_github().await }).await;
+            let _ = cx.update(|window, cx| {
+                app_state.update(cx, |state, cx| {
+                    state.has_stored_github_oauth_token = state.github_auth.has_stored_token();
+                    cx.notify();
+                });
+                refresh_copilot_status(app_state.clone(), true, false, window, cx);
+            });
         })
         .detach();
 }

@@ -107,6 +107,7 @@ jobs:
         env:
           IS_VERSION_TAG: ${{ steps.version.outputs.is_version_tag }}
           STITCH_APP_VERSION: ${{ steps.version.outputs.version }}
+          STITCH_GITHUB_CLIENT_ID: ${{ vars.STITCH_GITHUB_CLIENT_ID }}
         run: |
           if ($env:IS_VERSION_TAG -eq 'true') {
             Write-Host "Version tag detected: enabling fat LTO and single codegen unit"

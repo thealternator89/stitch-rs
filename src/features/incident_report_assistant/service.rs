@@ -201,7 +201,6 @@ impl IncidentReportAssistantService {
             let session = match service
                 .copilot
                 .create_session(SessionOptions {
-                    token: req.settings.copilot_token.clone(),
                     model: Some(effective_model),
                     working_directory,
                     tools: vec![create_report_intent_tool()],

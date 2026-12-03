@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use chrono::Utc;
 use github_copilot_sdk::session::Session;
 use github_copilot_sdk::session_events::{
     AssistantMessageData, AssistantMessageDeltaData, AssistantUsageData, SessionErrorData,
@@ -18,7 +19,10 @@ use github_copilot_sdk::{CliProgram, Client, ClientInfo, ClientOptions};
 use tokio::sync::{Mutex, watch};
 
 use crate::infrastructure::constants::APP_VERSION;
-use crate::types::{CopilotAuthInfo, CopilotModelInfo, CopilotUsage};
+use crate::infrastructure::github_oauth::{GitHubAuthService, RefreshError};
+use crate::types::{
+    CopilotAuthInfo, CopilotAuthSource, CopilotModelInfo, CopilotUsage, GitHubOAuthToken,
+};
 
 pub use tools::{
     create_report_intent_tool, create_request_documentation_tool,
@@ -55,7 +59,6 @@ struct ManagedClient {
 
 /// Configuration for creating a Copilot agent session.
 pub struct SessionOptions {
-    pub token: Option<String>,
     pub model: Option<String>,
     pub working_directory: Option<PathBuf>,
     pub tools: Vec<Tool>,
@@ -139,15 +142,25 @@ impl Drop for TurnCancelGuard {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum ActiveAuth {
+    GitHubOAuth(GitHubOAuthToken),
+    ImplicitCli,
+}
+
 /// Manages the Copilot SDK client lifecycle, auth checks, cached model discovery, and streaming sessions.
 pub struct CopilotService {
+    github_auth: Arc<GitHubAuthService>,
+    active_auth: Mutex<Option<ActiveAuth>>,
     client_slot: Mutex<Option<ManagedClient>>,
     cached_models: Mutex<Option<(Option<String>, Vec<CopilotModelInfo>)>>,
 }
 
 impl CopilotService {
-    pub fn new() -> Self {
+    pub fn new(github_auth: Arc<GitHubAuthService>) -> Self {
         Self {
+            github_auth,
+            active_auth: Mutex::new(None),
             client_slot: Mutex::new(None),
             cached_models: Mutex::new(None),
         }
@@ -234,8 +247,7 @@ impl CopilotService {
         }
     }
 
-    /// Verifies authentication state and CLI runtime metadata via `get_auth_status()` and `get_status()`.
-    pub async fn check_auth_status(&self, token: Option<String>) -> anyhow::Result<CopilotAuthInfo> {
+    async fn probe_auth(&self, token: Option<String>) -> anyhow::Result<CopilotAuthInfo> {
         let normalized_token = Self::normalize_token(token);
         let client = self.ensure_client(normalized_token).await?;
 
@@ -251,6 +263,7 @@ impl CopilotService {
 
         Ok(CopilotAuthInfo {
             is_authenticated: auth.is_authenticated,
+            auth_source: None,
             login: auth.login,
             auth_type: auth.auth_type,
             host: auth.host,
@@ -260,13 +273,71 @@ impl CopilotService {
         })
     }
 
-    /// Lists available Copilot models, caching results per token unless `force_refresh` is true.
-    pub async fn list_models(
-        &self,
-        token: Option<String>,
-        force_refresh: bool,
-    ) -> anyhow::Result<Vec<CopilotModelInfo>> {
-        let normalized_token = Self::normalize_token(token);
+    /// Resolves Copilot authentication in precedence order:
+    /// 1. Stored GitHub OAuth token in OS Keychain (with automatic refresh if needed)
+    /// 2. Implicit `gh` / `copilot` CLI authentication
+    pub async fn resolve_and_check_auth(&self) -> anyhow::Result<CopilotAuthInfo> {
+        let stored_oauth = match self.github_auth.load_token() {
+            Ok(tok) => tok,
+            Err(err) => {
+                eprintln!("Warning: failed to read GitHub OAuth token from OS Keychain: {err}");
+                None
+            }
+        };
+
+        let (active, result) = resolve_auth_chain(
+            stored_oauth,
+            Utc::now(),
+            |token| self.probe_auth(token),
+            |access_token| async move { self.github_auth.refresh_stored_token(&access_token).await },
+            || self.reset_client(),
+        )
+        .await;
+
+        *self.active_auth.lock().await = active;
+        result
+    }
+
+    async fn resolve_active_token(&self) -> Option<String> {
+        let current = self.active_auth.lock().await.clone();
+        match current {
+            Some(ActiveAuth::GitHubOAuth(tok)) => {
+                if tok.needs_refresh(Utc::now()) && tok.can_refresh(Utc::now()) {
+                    match self.github_auth.refresh_stored_token(&tok.access_token).await {
+                        Ok(new_tok) => {
+                            *self.active_auth.lock().await =
+                                Some(ActiveAuth::GitHubOAuth(new_tok.clone()));
+                            return Some(new_tok.access_token);
+                        }
+                        Err(err) => {
+                            eprintln!(
+                                "Warning: mid-session GitHub OAuth refresh failed ({err}); continuing with current token."
+                            );
+                        }
+                    }
+                }
+                Some(tok.access_token)
+            }
+            Some(ActiveAuth::ImplicitCli) => None,
+            None => self
+                .github_auth
+                .load_token()
+                .ok()
+                .flatten()
+                .map(|t| t.access_token),
+        }
+    }
+
+    /// Clears the stored GitHub OAuth token and resets the cached Copilot client/models.
+    pub async fn sign_out_github(&self) -> anyhow::Result<()> {
+        self.github_auth.clear_token()?;
+        self.invalidate_cache().await;
+        Ok(())
+    }
+
+    /// Lists available Copilot models, caching results per active token unless `force_refresh` is true.
+    pub async fn list_models(&self, force_refresh: bool) -> anyhow::Result<Vec<CopilotModelInfo>> {
+        let normalized_token = Self::normalize_token(self.resolve_active_token().await);
 
         if !force_refresh {
             let cache = self.cached_models.lock().await;
@@ -310,7 +381,7 @@ impl CopilotService {
 
     /// Creates a configured Copilot session with streaming enabled.
     pub async fn create_session(&self, opts: SessionOptions) -> anyhow::Result<Session> {
-        let normalized_token = Self::normalize_token(opts.token);
+        let normalized_token = Self::normalize_token(self.resolve_active_token().await);
         let client = self.ensure_client(normalized_token).await?;
 
         let mut config = SessionConfig::default()
@@ -425,8 +496,11 @@ impl CopilotService {
     }
 
     /// Clears cached model listings and stops any active client so future calls reload fresh state.
-    #[allow(dead_code)]
     pub async fn invalidate_cache(&self) {
+        {
+            let mut active = self.active_auth.lock().await;
+            *active = None;
+        }
         {
             let mut cache = self.cached_models.lock().await;
             *cache = None;
@@ -443,6 +517,103 @@ impl CopilotService {
 enum TurnChunk {
     Delta(String),
     Status(String),
+}
+
+async fn resolve_auth_chain<P, PFut, R, RFut, S, SFut>(
+    stored_oauth: Option<GitHubOAuthToken>,
+    now: chrono::DateTime<Utc>,
+    mut probe: P,
+    mut refresh: R,
+    mut reset: S,
+) -> (Option<ActiveAuth>, anyhow::Result<CopilotAuthInfo>)
+where
+    P: FnMut(Option<String>) -> PFut,
+    PFut: std::future::Future<Output = anyhow::Result<CopilotAuthInfo>>,
+    R: FnMut(String) -> RFut,
+    RFut: std::future::Future<Output = Result<GitHubOAuthToken, RefreshError>>,
+    S: FnMut() -> SFut,
+    SFut: std::future::Future<Output = ()>,
+{
+    let mut oauth_failure_note: Option<String> = None;
+
+    if let Some(mut oauth_token) = stored_oauth {
+        let mut refreshed = false;
+        let mut skip_probe = false;
+
+        if oauth_token.needs_refresh(now) && oauth_token.can_refresh(now) {
+            match refresh(oauth_token.access_token.clone()).await {
+                Ok(new_tok) => {
+                    oauth_token = new_tok;
+                    refreshed = true;
+                }
+                Err(RefreshError::InvalidGrant(msg)) => {
+                    oauth_failure_note = Some(msg);
+                    skip_probe = true;
+                }
+                Err(RefreshError::Transient(msg)) => {
+                    eprintln!(
+                        "Warning: GitHub OAuth token refresh failed transiently ({msg}); probing existing token."
+                    );
+                }
+            }
+        }
+
+        if !skip_probe {
+            let mut probe_res = probe(Some(oauth_token.access_token.clone())).await;
+            let probe_failed = match &probe_res {
+                Ok(info) => !info.is_authenticated,
+                Err(_) => true,
+            };
+
+            if probe_failed && !refreshed && oauth_token.can_refresh(now) {
+                match refresh(oauth_token.access_token.clone()).await {
+                    Ok(new_tok) => {
+                        oauth_token = new_tok;
+                        probe_res = probe(Some(oauth_token.access_token.clone())).await;
+                    }
+                    Err(RefreshError::InvalidGrant(msg)) => {
+                        oauth_failure_note = Some(msg);
+                    }
+                    Err(RefreshError::Transient(msg)) => {
+                        eprintln!("Warning: GitHub OAuth retry refresh failed transiently ({msg}).");
+                    }
+                }
+            }
+
+            match probe_res {
+                Ok(mut info) if info.is_authenticated => {
+                    info.auth_source = Some(CopilotAuthSource::GitHubOAuth);
+                    return (Some(ActiveAuth::GitHubOAuth(oauth_token)), Ok(info));
+                }
+                Ok(info) => {
+                    oauth_failure_note = info.status_message.or(oauth_failure_note);
+                    reset().await;
+                }
+                Err(err) => {
+                    oauth_failure_note = Some(err.to_string());
+                    reset().await;
+                }
+            }
+        }
+    }
+
+    match probe(None).await {
+        Ok(mut info) if info.is_authenticated => {
+            info.auth_source = Some(CopilotAuthSource::ImplicitCli);
+            (Some(ActiveAuth::ImplicitCli), Ok(info))
+        }
+        Ok(mut info) => {
+            reset().await;
+            if info.status_message.is_none() {
+                info.status_message = oauth_failure_note;
+            }
+            (None, Ok(info))
+        }
+        Err(err) => {
+            reset().await;
+            (None, Err(err))
+        }
+    }
 }
 
 async fn collect_session_turn<F>(
@@ -663,12 +834,14 @@ fn log_prompt_if_configured(prompt: &str) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::{
         BUNDLED_RUNTIME_DIR_NAME, RUNTIME_NODE_NAME, RUNTIME_WRAPPER_NAME, TurnCancelSlot,
         accumulate_usage, resolve_packaged_runtime_near_exe, resolve_session_model,
     };
+    use crate::infrastructure::github_oauth::GitHubAuthService;
     use crate::types::CopilotUsage;
     use github_copilot_sdk::session_events::AssistantUsageData;
 
@@ -811,5 +984,262 @@ mod tests {
 
         drop(guard2);
         assert!(!slot.cancel_current());
+    }
+
+    #[tokio::test]
+    async fn resolve_and_check_auth_falls_back_to_implicit_when_no_oauth_token() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time")
+            .as_nanos();
+        let path = std::env::temp_dir()
+            .join(format!("stitch-rs-copilot-auth-test-{nanos}"))
+            .join("settings.json");
+        let store = Arc::new(crate::infrastructure::settings::SettingsStore::with_path_no_keychain(
+            path.clone(),
+        ));
+        let auth = Arc::new(GitHubAuthService::new(store.clone()));
+        let service = super::CopilotService::new(auth);
+
+        assert_eq!(service.resolve_active_token().await, None);
+
+        let token = crate::types::GitHubOAuthToken {
+            access_token: "gho_stored_123".to_string(),
+            token_type: Some("bearer".to_string()),
+            scope: None,
+            expires_at: None,
+            refresh_token: None,
+            refresh_token_expires_at: None,
+        };
+        store.save_github_oauth_token(&token).expect("save token");
+        assert_eq!(
+            service.resolve_active_token().await.as_deref(),
+            Some("gho_stored_123")
+        );
+
+        service.sign_out_github().await.expect("sign out");
+        assert_eq!(service.resolve_active_token().await, None);
+        assert_eq!(store.load_github_oauth_token().expect("load"), None);
+    }
+
+    fn make_oauth_token(
+        access_token: &str,
+        expires_at: Option<chrono::DateTime<chrono::Utc>>,
+        refresh_token: Option<&str>,
+    ) -> crate::types::GitHubOAuthToken {
+        crate::types::GitHubOAuthToken {
+            access_token: access_token.to_string(),
+            token_type: Some("bearer".to_string()),
+            scope: None,
+            expires_at,
+            refresh_token: refresh_token.map(str::to_string),
+            refresh_token_expires_at: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn resolve_auth_chain_stops_on_valid_oauth_without_implicit_probe() {
+        let now = chrono::Utc::now();
+        let stored = make_oauth_token("gho_valid", None, None);
+        let probed = std::sync::Mutex::new(Vec::<Option<String>>::new());
+
+        let (active, res) = super::resolve_auth_chain(
+            Some(stored.clone()),
+            now,
+            |tok| {
+                probed.lock().expect("lock").push(tok);
+                async {
+                    Ok(crate::types::CopilotAuthInfo {
+                        is_authenticated: true,
+                        login: Some("octocat".to_string()),
+                        ..Default::default()
+                    })
+                }
+            },
+            |_| async { panic!("refresh should not be called") },
+            || async {},
+        )
+        .await;
+
+        assert_eq!(
+            *probed.lock().expect("lock"),
+            vec![Some("gho_valid".to_string())]
+        );
+        assert!(matches!(active, Some(super::ActiveAuth::GitHubOAuth(t)) if t == stored));
+        let info = res.expect("auth ok");
+        assert!(info.is_authenticated);
+        assert_eq!(
+            info.auth_source,
+            Some(crate::types::CopilotAuthSource::GitHubOAuth)
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_auth_chain_falls_back_to_implicit_when_oauth_probe_fails() {
+        let now = chrono::Utc::now();
+        let stored = make_oauth_token("gho_bad", None, None);
+        let probed = std::sync::Mutex::new(Vec::<Option<String>>::new());
+        let reset_count = std::sync::atomic::AtomicUsize::new(0);
+
+        let (active, res) = super::resolve_auth_chain(
+            Some(stored),
+            now,
+            |tok| {
+                let is_implicit = tok.is_none();
+                probed.lock().expect("lock").push(tok);
+                async move {
+                    Ok(crate::types::CopilotAuthInfo {
+                        is_authenticated: is_implicit,
+                        login: is_implicit.then(|| "cli-user".to_string()),
+                        ..Default::default()
+                    })
+                }
+            },
+            |_| async { panic!("refresh should not be called without refresh_token") },
+            || {
+                reset_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async {}
+            },
+        )
+        .await;
+
+        assert_eq!(
+            *probed.lock().expect("lock"),
+            vec![Some("gho_bad".to_string()), None]
+        );
+        assert_eq!(reset_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(matches!(active, Some(super::ActiveAuth::ImplicitCli)));
+        let info = res.expect("implicit ok");
+        assert_eq!(
+            info.auth_source,
+            Some(crate::types::CopilotAuthSource::ImplicitCli)
+        );
+        assert_eq!(info.login.as_deref(), Some("cli-user"));
+    }
+
+    #[tokio::test]
+    async fn resolve_auth_chain_refreshes_expired_token_before_probing() {
+        let now = chrono::Utc::now();
+        let expired = make_oauth_token(
+            "ghu_old",
+            Some(now - chrono::Duration::minutes(1)),
+            Some("ghr_1"),
+        );
+        let rotated = make_oauth_token(
+            "ghu_new",
+            Some(now + chrono::Duration::hours(8)),
+            Some("ghr_2"),
+        );
+        let probed = std::sync::Mutex::new(Vec::<Option<String>>::new());
+
+        let rotated_clone = rotated.clone();
+        let (active, res) = super::resolve_auth_chain(
+            Some(expired),
+            now,
+            |tok| {
+                probed.lock().expect("lock").push(tok);
+                async {
+                    Ok(crate::types::CopilotAuthInfo {
+                        is_authenticated: true,
+                        ..Default::default()
+                    })
+                }
+            },
+            move |expected| {
+                assert_eq!(expected, "ghu_old");
+                let r = rotated_clone.clone();
+                async move { Ok(r) }
+            },
+            || async {},
+        )
+        .await;
+
+        assert_eq!(
+            *probed.lock().expect("lock"),
+            vec![Some("ghu_new".to_string())]
+        );
+        assert!(matches!(active, Some(super::ActiveAuth::GitHubOAuth(t)) if t == rotated));
+        assert_eq!(
+            res.expect("ok").auth_source,
+            Some(crate::types::CopilotAuthSource::GitHubOAuth)
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_auth_chain_retries_refresh_when_unexpired_probe_fails() {
+        let now = chrono::Utc::now();
+        let stored = make_oauth_token(
+            "ghu_revoked",
+            Some(now + chrono::Duration::hours(4)),
+            Some("ghr_1"),
+        );
+        let rotated = make_oauth_token(
+            "ghu_refreshed",
+            Some(now + chrono::Duration::hours(8)),
+            Some("ghr_2"),
+        );
+        let probed = std::sync::Mutex::new(Vec::<Option<String>>::new());
+
+        let rotated_clone = rotated.clone();
+        let (active, res) = super::resolve_auth_chain(
+            Some(stored),
+            now,
+            |tok| {
+                let ok = tok.as_deref() == Some("ghu_refreshed");
+                probed.lock().expect("lock").push(tok);
+                async move {
+                    Ok(crate::types::CopilotAuthInfo {
+                        is_authenticated: ok,
+                        ..Default::default()
+                    })
+                }
+            },
+            move |_| {
+                let r = rotated_clone.clone();
+                async move { Ok(r) }
+            },
+            || async {},
+        )
+        .await;
+
+        assert_eq!(
+            *probed.lock().expect("lock"),
+            vec![
+                Some("ghu_revoked".to_string()),
+                Some("ghu_refreshed".to_string())
+            ]
+        );
+        assert!(matches!(active, Some(super::ActiveAuth::GitHubOAuth(t)) if t == rotated));
+        assert_eq!(
+            res.expect("ok").auth_source,
+            Some(crate::types::CopilotAuthSource::GitHubOAuth)
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_auth_chain_returns_unauthenticated_when_both_fail() {
+        let now = chrono::Utc::now();
+        let stored = make_oauth_token("gho_bad", None, None);
+
+        let (active, res) = super::resolve_auth_chain(
+            Some(stored),
+            now,
+            |tok| async move {
+                Ok(crate::types::CopilotAuthInfo {
+                    is_authenticated: false,
+                    status_message: tok.map(|_| "OAuth token rejected".to_string()),
+                    ..Default::default()
+                })
+            },
+            |_| async { Err(crate::infrastructure::github_oauth::RefreshError::InvalidGrant("revoked".into())) },
+            || async {},
+        )
+        .await;
+
+        assert!(active.is_none());
+        let info = res.expect("unauth info");
+        assert!(!info.is_authenticated);
+        assert_eq!(info.auth_source, None);
+        assert_eq!(info.status_message.as_deref(), Some("OAuth token rejected"));
     }
 }

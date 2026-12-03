@@ -75,6 +75,7 @@ fn validate_strict_semver(raw: &str) -> Result<String, String> {
 
 fn main() {
     println!("cargo:rerun-if-env-changed=STITCH_APP_VERSION");
+    println!("cargo:rerun-if-env-changed=STITCH_GITHUB_CLIENT_ID");
 
     let pkg_version = std::env::var("CARGO_PKG_VERSION")
         .expect("CARGO_PKG_VERSION must be set by Cargo");

@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 
-use crate::types::AppSettings;
+use crate::types::{AppSettings, GitHubOAuthToken};
 
 const KEYCHAIN_SERVICE: &str = "stitch-rs";
-const KEY_COPILOT_TOKEN: &str = "copilot_token";
+const KEY_GITHUB_OAUTH_TOKEN: &str = "github_oauth_token";
 const KEY_AZURE_PAT: &str = "azure_pat";
 const KEY_GITHUB_TOKEN: &str = "github_token";
 const KEY_CONFLUENCE_TOKEN: &str = "confluence_token";
@@ -22,6 +22,8 @@ fn normalize_secret(value: Option<String>) -> Option<String> {
 pub struct SettingsStore {
     config_path: PathBuf,
     use_keychain: bool,
+    #[cfg(test)]
+    test_oauth_token: std::sync::Mutex<Option<GitHubOAuthToken>>,
 }
 
 impl SettingsStore {
@@ -37,6 +39,8 @@ impl SettingsStore {
         Self {
             config_path: dir.join("settings.json"),
             use_keychain: true,
+            #[cfg(test)]
+            test_oauth_token: std::sync::Mutex::new(None),
         }
     }
 
@@ -45,6 +49,7 @@ impl SettingsStore {
         Self {
             config_path,
             use_keychain: false,
+            test_oauth_token: std::sync::Mutex::new(None),
         }
     }
 
@@ -80,7 +85,6 @@ impl SettingsStore {
         settings.sources.code = settings.sources.code.trim().to_string();
         settings.sources.docs = settings.sources.docs.trim().to_string();
 
-        settings.copilot_token = normalize_secret(settings.copilot_token.take());
         settings.connectors.azure_dev_ops.pat =
             normalize_secret(settings.connectors.azure_dev_ops.pat.take());
         settings.connectors.github.token =
@@ -195,7 +199,7 @@ impl SettingsStore {
             });
     }
 
-    /// Loads `AppSettings` from disk and reads `copilot_token` from the OS Keychain.
+    /// Loads `AppSettings` from disk and reads connector secrets from the OS Keychain.
     pub fn load(&self) -> AppSettings {
         let mut settings = match std::fs::read_to_string(&self.config_path) {
             Ok(raw) => match serde_json::from_str::<AppSettings>(&raw) {
@@ -219,12 +223,6 @@ impl SettingsStore {
         };
 
         if self.use_keychain {
-            match self.load_keychain_secret(KEY_COPILOT_TOKEN) {
-                Ok(token) => settings.copilot_token = token,
-                Err(err) => {
-                    eprintln!("Warning: failed to read copilot_token from OS Keychain: {err}");
-                }
-            }
             match self.load_keychain_secret(KEY_AZURE_PAT) {
                 Ok(pat) => settings.connectors.azure_dev_ops.pat = pat,
                 Err(err) => {
@@ -249,7 +247,7 @@ impl SettingsStore {
         settings
     }
 
-    /// Trims fields, writes `settings.json` atomically, and updates `copilot_token` in OS Keychain.
+    /// Trims fields, writes `settings.json` atomically, and updates connector secrets in OS Keychain.
     pub fn save(&self, settings: &mut AppSettings) -> anyhow::Result<()> {
         Self::trim_settings(settings);
 
@@ -276,7 +274,6 @@ impl SettingsStore {
         })?;
 
         if self.use_keychain {
-            self.save_keychain_secret(KEY_COPILOT_TOKEN, settings.copilot_token.as_deref())?;
             self.save_keychain_secret(KEY_AZURE_PAT, settings.connectors.azure_dev_ops.pat.as_deref())?;
             self.save_keychain_secret(KEY_GITHUB_TOKEN, settings.connectors.github.token.as_deref())?;
             self.save_keychain_secret(
@@ -320,6 +317,68 @@ impl SettingsStore {
             },
         }
     }
+
+    /// Loads the stored GitHub OAuth token from the OS Keychain.
+    ///
+    /// Malformed payloads or empty access tokens are treated as absent (`Ok(None)`) with a warning
+    /// so startup auth can cleanly fall through to CLI auth.
+    pub fn load_github_oauth_token(&self) -> anyhow::Result<Option<GitHubOAuthToken>> {
+        #[cfg(test)]
+        if !self.use_keychain {
+            return Ok(self
+                .test_oauth_token
+                .lock()
+                .expect("test_oauth_token lock")
+                .clone());
+        }
+
+        let Some(raw) = self.load_keychain_secret(KEY_GITHUB_OAUTH_TOKEN)? else {
+            return Ok(None);
+        };
+
+        match serde_json::from_str::<GitHubOAuthToken>(&raw) {
+            Ok(mut token) => {
+                let trimmed = token.access_token.trim().to_string();
+                if trimmed.is_empty() {
+                    eprintln!(
+                        "Warning: stored github_oauth_token in OS Keychain has an empty access_token; ignoring."
+                    );
+                    return Ok(None);
+                }
+                token.access_token = trimmed;
+                Ok(Some(token))
+            }
+            Err(err) => {
+                eprintln!(
+                    "Warning: failed to parse github_oauth_token from OS Keychain ({err}); ignoring."
+                );
+                Ok(None)
+            }
+        }
+    }
+
+    /// Stores the GitHub OAuth token metadata in the OS Keychain.
+    pub fn save_github_oauth_token(&self, token: &GitHubOAuthToken) -> anyhow::Result<()> {
+        #[cfg(test)]
+        if !self.use_keychain {
+            *self.test_oauth_token.lock().expect("test_oauth_token lock") = Some(token.clone());
+            return Ok(());
+        }
+
+        let json = serde_json::to_string(token).context("failed to serialize GitHubOAuthToken")?;
+        self.save_keychain_secret(KEY_GITHUB_OAUTH_TOKEN, Some(&json))
+    }
+
+    /// Removes the stored GitHub OAuth token from the OS Keychain.
+    pub fn clear_github_oauth_token(&self) -> anyhow::Result<()> {
+        #[cfg(test)]
+        if !self.use_keychain {
+            *self.test_oauth_token.lock().expect("test_oauth_token lock") = None;
+            return Ok(());
+        }
+
+        self.save_keychain_secret(KEY_GITHUB_OAUTH_TOKEN, None)
+    }
 }
 
 #[cfg(test)]
@@ -346,7 +405,6 @@ mod tests {
             task_type: " Task\n".to_string(),
             test_task_title: "  QA  ".to_string(),
             copilot_model: "   ".to_string(),
-            copilot_token: Some("   \t  ".to_string()),
             git_worktree_base_dir: Some(PathBuf::from("   ")),
             solution_design_base_dir: Some(PathBuf::from("  /tmp/solution-designs  ")),
             ..Default::default()
@@ -373,7 +431,6 @@ mod tests {
         assert_eq!(settings.task_type, "Task");
         assert_eq!(settings.test_task_title, "QA");
         assert_eq!(settings.copilot_model, "auto");
-        assert_eq!(settings.copilot_token, None);
         assert_eq!(settings.git_worktree_base_dir, None);
         assert_eq!(
             settings.solution_design_base_dir,
@@ -418,7 +475,6 @@ mod tests {
             git_worktree_base_dir: Some(PathBuf::from("  /tmp/stitch-worktrees  ")),
             solution_design_base_dir: Some(PathBuf::from("  /tmp/stitch-designs  ")),
             copilot_model: "  claude-sonnet-4.5  ".to_string(),
-            copilot_token: Some("  ghp_super_secret_token_123  ".to_string()),
             ..Default::default()
         };
         settings.connectors.azure_dev_ops.org = "  https://dev.azure.com/myorg  ".to_string();
@@ -436,10 +492,6 @@ mod tests {
         store.save(&mut settings).expect("save settings");
 
         assert_eq!(
-            settings.copilot_token.as_deref(),
-            Some("ghp_super_secret_token_123")
-        );
-        assert_eq!(
             settings.connectors.azure_dev_ops.pat.as_deref(),
             Some("azdo_secret_pat_456")
         );
@@ -453,8 +505,6 @@ mod tests {
         );
 
         let raw_json = std::fs::read_to_string(&path).expect("read settings.json");
-        assert!(!raw_json.contains("ghp_super_secret_token_123"));
-        assert!(!raw_json.contains("copilotToken"));
         assert!(!raw_json.contains("azdo_secret_pat_456"));
         assert!(!raw_json.contains("confluence_secret_789"));
         assert!(!raw_json.contains("ghp_connector_secret_000"));
@@ -471,7 +521,6 @@ mod tests {
             Some(PathBuf::from("/tmp/stitch-designs"))
         );
         assert_eq!(loaded.copilot_model, "claude-sonnet-4.5");
-        assert_eq!(loaded.copilot_token, None);
         assert_eq!(
             loaded.connectors.azure_dev_ops.org,
             "https://dev.azure.com/myorg"
@@ -518,6 +567,37 @@ mod tests {
         assert!(!loaded.updates.auto_check);
         assert!(!loaded.updates.auto_download);
         assert_eq!(loaded.updates.skipped_version.as_deref(), Some("2027.1.5"));
+
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::remove_dir_all(parent);
+        }
+    }
+
+    #[test]
+    fn github_oauth_token_round_trip_and_clear_without_keychain() {
+        let path = temp_settings_path("oauth");
+        let store = SettingsStore::with_path_no_keychain(path.clone());
+
+        assert_eq!(store.load_github_oauth_token().expect("load empty"), None);
+
+        let token = GitHubOAuthToken {
+            access_token: "gho_test_token_123".to_string(),
+            token_type: Some("bearer".to_string()),
+            scope: Some("read:user".to_string()),
+            expires_at: None,
+            refresh_token: Some("ghr_refresh_456".to_string()),
+            refresh_token_expires_at: None,
+        };
+        store
+            .save_github_oauth_token(&token)
+            .expect("save oauth token");
+        assert_eq!(
+            store.load_github_oauth_token().expect("load saved"),
+            Some(token)
+        );
+
+        store.clear_github_oauth_token().expect("clear oauth token");
+        assert_eq!(store.load_github_oauth_token().expect("load cleared"), None);
 
         if let Some(parent) = path.parent() {
             let _ = std::fs::remove_dir_all(parent);

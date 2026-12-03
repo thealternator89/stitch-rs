@@ -1468,7 +1468,6 @@ impl PrReviewerService {
 
                     let session = match copilot
                         .create_session(SessionOptions {
-                            token: settings.copilot_token.clone(),
                             model: Some(resolved_model.clone()),
                             working_directory: Some(effective_repo.clone()),
                             tools,
@@ -1769,7 +1768,6 @@ impl PrReviewerService {
         let session = match self
             .copilot
             .create_session(SessionOptions {
-                token: req.settings.copilot_token.clone(),
                 model: Some(resolved_model.clone()),
                 working_directory: Some(effective_repo_path.clone()),
                 tools,
@@ -2189,7 +2187,15 @@ mod tests {
 
         crate::infrastructure::runtime::runtime().block_on(async {
             let git = Arc::new(GitService::new());
-            let copilot = Arc::new(CopilotService::new());
+            let store = Arc::new(
+                crate::infrastructure::settings::SettingsStore::with_path_no_keychain(
+                    tmp.join("settings.json"),
+                ),
+            );
+            let auth = Arc::new(crate::infrastructure::github_oauth::GitHubAuthService::new(
+                store,
+            ));
+            let copilot = Arc::new(CopilotService::new(auth));
             let service = PrReviewerService::new(git, copilot);
             let mut settings = AppSettings::default();
             settings.git_worktree_enabled = false;

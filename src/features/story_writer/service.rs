@@ -94,7 +94,6 @@ async fn run_story_generation_task(
 
     let session = match copilot
         .create_session(SessionOptions {
-            token: req.settings.copilot_token.clone(),
             model: Some(effective_model),
             working_directory: None,
             tools: Vec::new(),
