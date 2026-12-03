@@ -16,6 +16,7 @@ use crate::features::settings::prompt_validator::{
     PromptValidationResult, ValidationVerdict, check_story_writer_prompt_complexity,
     check_test_case_writer_prompt_complexity, parse_validation_response,
 };
+use crate::features::incident_report_assistant::prompts::DEFAULT_INCIDENT_REPORT_TEMPLATE;
 use crate::features::story_writer::prompts::{
     DEFAULT_STORY_AC_PROMPT, DEFAULT_STORY_DESCRIPTION_PROMPT, DEFAULT_STORY_NOTES_PROMPT,
     DEFAULT_STORY_TITLE_PROMPT,
@@ -27,8 +28,8 @@ use crate::features::test_case_writer::prompts::{
 use crate::infrastructure::runtime::spawn_tokio;
 use crate::ui::components::MarkdownView;
 use crate::types::{
-    AppSettings, CodeExplainerPrompts, SolutionDesignerPrompts, StoryElaboratorPrompts,
-    StoryWriterPrompts, TestCaseWriterPrompts,
+    AppSettings, CodeExplainerPrompts, IncidentReportAssistantPrompts, SolutionDesignerPrompts,
+    StoryElaboratorPrompts, StoryWriterPrompts, TestCaseWriterPrompts,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -39,6 +40,7 @@ pub enum PromptsSubTab {
     StoryElaborator,
     CodeExplainer,
     SolutionDesigner,
+    IncidentReportAssistant,
 }
 
 impl PromptsSubTab {
@@ -48,6 +50,7 @@ impl PromptsSubTab {
         Self::StoryElaborator,
         Self::CodeExplainer,
         Self::SolutionDesigner,
+        Self::IncidentReportAssistant,
     ];
 
     fn id(self) -> &'static str {
@@ -57,6 +60,7 @@ impl PromptsSubTab {
             Self::StoryElaborator => "prompts-subtab-story-elaborator",
             Self::CodeExplainer => "prompts-subtab-code-explainer",
             Self::SolutionDesigner => "prompts-subtab-solution-designer",
+            Self::IncidentReportAssistant => "prompts-subtab-incident-report-assistant",
         }
     }
 
@@ -67,6 +71,7 @@ impl PromptsSubTab {
             Self::StoryElaborator => "Story Elaborator",
             Self::CodeExplainer => "Code Explainer",
             Self::SolutionDesigner => "Solution Designer",
+            Self::IncidentReportAssistant => "Incident Writer",
         }
     }
 
@@ -77,6 +82,7 @@ impl PromptsSubTab {
             Self::StoryElaborator => LucideIcon::MessageSquareText,
             Self::CodeExplainer => LucideIcon::BookOpen,
             Self::SolutionDesigner => LucideIcon::Layers,
+            Self::IncidentReportAssistant => LucideIcon::TriangleAlert,
         }
     }
 }
@@ -110,6 +116,8 @@ pub struct PromptsSettingsView {
     elaborator_general_input: Entity<TextareaState>,
     explainer_general_input: Entity<TextareaState>,
     solution_designer_general_input: Entity<TextareaState>,
+    incident_general_input: Entity<TextareaState>,
+    incident_template_input: Entity<TextareaState>,
     feedback: Option<PromptFeedback>,
     _subscriptions: Vec<Subscription>,
 }
@@ -126,6 +134,7 @@ impl PromptsSettingsView {
         let se = &initial_settings.prompts.story_elaborator;
         let ce = &initial_settings.prompts.code_explainer;
         let sd = &initial_settings.prompts.solution_designer;
+        let ira = &initial_settings.prompts.incident_report_assistant;
 
         let story_general_input = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -195,6 +204,17 @@ impl PromptsSettingsView {
             TextareaState::new(window, cx)
                 .placeholder("Optional general instructions inserted into Solution Designer prompts (e.g., 'Prefer event-driven boundaries, always include C4-style Mermaid diagrams and explicit non-goals.')")
                 .default_value(sd.general.clone())
+        });
+
+        let incident_general_input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder("Optional general instructions for Incident Writer (e.g., 'Keep the tone blameless and concise; tailor the Executive Summary for non-technical stakeholders.')")
+                .default_value(ira.general.clone())
+        });
+        let incident_template_input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(DEFAULT_INCIDENT_REPORT_TEMPLATE)
+                .default_value(ira.template.clone())
         });
 
         let mut subs = Vec::new();
@@ -294,6 +314,22 @@ impl PromptsSettingsView {
         });
         subs.push(sd_sub);
 
+        for input in [&incident_general_input, &incident_template_input] {
+            let sub = cx.subscribe(input, |this, _, event, cx| match event {
+                InputEvent::Blur => {
+                    if this.is_incident_report_dirty(cx) {
+                        this.save_incident_report_prompts(false, cx);
+                    }
+                }
+                InputEvent::Change => {
+                    this.feedback = None;
+                    cx.notify();
+                }
+                _ => {}
+            });
+            subs.push(sub);
+        }
+
         let state_sub = cx.observe(&app_state, |_, _, cx| cx.notify());
         subs.push(state_sub);
 
@@ -319,6 +355,8 @@ impl PromptsSettingsView {
             elaborator_general_input,
             explainer_general_input,
             solution_designer_general_input,
+            incident_general_input,
+            incident_template_input,
             feedback: None,
             _subscriptions: subs,
         }
@@ -1305,6 +1343,147 @@ impl PromptsSettingsView {
                     )),
             )
     }
+
+    fn current_incident_report_prompts(&self, cx: &App) -> IncidentReportAssistantPrompts {
+        IncidentReportAssistantPrompts {
+            general: self
+                .incident_general_input
+                .read(cx)
+                .value()
+                .trim()
+                .to_string(),
+            template: self
+                .incident_template_input
+                .read(cx)
+                .value()
+                .trim()
+                .to_string(),
+        }
+    }
+
+    fn is_incident_report_dirty(&self, cx: &App) -> bool {
+        let current = self.current_incident_report_prompts(cx);
+        let saved = &self
+            .app_state
+            .read(cx)
+            .settings
+            .prompts
+            .incident_report_assistant;
+        &current != saved
+    }
+
+    fn save_incident_report_prompts(&mut self, show_saved_banner: bool, cx: &mut Context<Self>) {
+        let next = self.current_incident_report_prompts(cx);
+        let res = self.app_state.update(cx, |state, cx| {
+            state.settings.prompts.incident_report_assistant = next;
+            let save_res = state.save_settings();
+            cx.notify();
+            save_res
+        });
+        self.apply_save_outcome(
+            res,
+            show_saved_banner.then_some("Incident Writer custom prompts saved."),
+            "Failed to save custom prompts",
+            cx,
+        );
+    }
+
+    fn reset_incident_report_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for input in [&self.incident_general_input, &self.incident_template_input] {
+            input.update(cx, |state, cx| {
+                state.set_value("", window, cx);
+            });
+        }
+        let res = self.app_state.update(cx, |state, cx| {
+            state.settings.prompts.incident_report_assistant =
+                IncidentReportAssistantPrompts::default();
+            let save_res = state.save_settings();
+            cx.notify();
+            save_res
+        });
+        self.apply_save_outcome(
+            res,
+            Some("Incident Writer prompts reset to defaults."),
+            "Failed to reset custom prompts",
+            cx,
+        );
+    }
+
+    fn render_incident_report_assistant_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let is_dirty = self.is_incident_report_dirty(cx);
+
+        v_flex()
+            .gap_4()
+            .child(
+                v_flex()
+                    .items_start()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child("Customize the interview guidance and Markdown report template for Incident Writer. Leave the template empty to use the built-in default."),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .flex_wrap()
+                            .w_full()
+                            .justify_end()
+                            .child(
+                                Button::new("prompts-incident-reset")
+                                    .ghost()
+                                    .small()
+                                    .icon(Icon::new(LucideIcon::RotateCcw).small())
+                                    .label("Reset Defaults")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reset_incident_report_defaults(window, cx);
+                                    })),
+                            )
+                            .child({
+                                let btn = Button::new("prompts-incident-save")
+                                    .small()
+                                    .disabled(!is_dirty)
+                                    .icon(Icon::new(LucideIcon::Save).small())
+                                    .label("Save Changes")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.save_incident_report_prompts(true, cx);
+                                    }));
+                                if is_dirty { btn.primary() } else { btn.ghost() }
+                            }),
+                    ),
+            )
+            .when_some(self.render_feedback_row(self.feedback.clone(), &theme), |col, banner| {
+                col.child(banner)
+            })
+            .child(
+                v_flex()
+                    .p_5()
+                    .gap_4()
+                    .rounded(theme.radius_lg)
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.sidebar)
+                    .child(render_prompt_field(
+                        "General Instructions",
+                        "Optional tone, audience, or interview guidance inserted before the incident context.",
+                        &self.incident_general_input,
+                        100.0,
+                        &theme,
+                    ))
+                    .child(div().h(px(1.)).w_full().bg(theme.border))
+                    .child(render_prompt_field(
+                        "Report Template & Requirements",
+                        "Replaces the built-in default report structure and requirements when filled in. Leave empty to use the default template.",
+                        &self.incident_template_input,
+                        220.0,
+                        &theme,
+                    )),
+            )
+    }
 }
 
 impl Render for PromptsSettingsView {
@@ -1324,6 +1503,9 @@ impl Render for PromptsSettingsView {
             }
             PromptsSubTab::SolutionDesigner => {
                 self.render_solution_designer_panel(cx).into_any_element()
+            }
+            PromptsSubTab::IncidentReportAssistant => {
+                self.render_incident_report_assistant_panel(cx).into_any_element()
             }
         };
 
@@ -1348,6 +1530,7 @@ impl Render for PromptsSettingsView {
             )
             .child(
                 h_flex()
+                    .flex_wrap()
                     .gap_1p5()
                     .p_1()
                     .rounded(theme.radius)

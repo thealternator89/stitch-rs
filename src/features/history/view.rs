@@ -128,6 +128,8 @@ fn icon_for_tool(tool_name: &str) -> LucideIcon {
         LucideIcon::MessageSquareText
     } else if lower.contains("t-shirt") || lower.contains("estimat") {
         LucideIcon::Shirt
+    } else if lower.contains("incident") {
+        LucideIcon::TriangleAlert
     } else {
         LucideIcon::ChartBar
     }

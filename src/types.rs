@@ -182,6 +182,7 @@ pub struct CustomPromptsConfig {
     pub story_elaborator: StoryElaboratorPrompts,
     pub code_explainer: CodeExplainerPrompts,
     pub solution_designer: SolutionDesignerPrompts,
+    pub incident_report_assistant: IncidentReportAssistantPrompts,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,6 +221,13 @@ pub struct CodeExplainerPrompts {
 #[serde(rename_all = "camelCase", default)]
 pub struct SolutionDesignerPrompts {
     pub general: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct IncidentReportAssistantPrompts {
+    pub general: String,
+    pub template: String,
 }
 
 fn default_true() -> bool {
@@ -313,6 +321,7 @@ pub enum LifecycleGroup {
     Analysis,
     Design,
     Development,
+    Maintenance,
 }
 
 impl LifecycleGroup {
@@ -322,6 +331,7 @@ impl LifecycleGroup {
             Self::Analysis => "ANALYSIS",
             Self::Design => "DESIGN",
             Self::Development => "DEVELOPMENT",
+            Self::Maintenance => "MAINTENANCE",
         }
     }
 }

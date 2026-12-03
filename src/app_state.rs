@@ -11,6 +11,7 @@ use crate::features::{
     code_explainer::CodeExplainerView,
     diagram_builder::DiagramBuilderView,
     history::UsageHistoryView,
+    incident_report_assistant::IncidentReportAssistantView,
     pr_reviewer::PrReviewerView,
     settings::{SettingsTab, SettingsView},
     solution_designer::SolutionDesignerView,
@@ -47,6 +48,7 @@ pub enum ActiveView {
     TestCaseWriter,
     StoryElaborator,
     PrReviewer,
+    IncidentReportAssistant,
     UsageHistory,
     Settings,
 }
@@ -70,6 +72,10 @@ impl ActiveView {
             LifecycleGroup::Development,
             &[ActiveView::StoryElaborator, ActiveView::PrReviewer],
         ),
+        (
+            LifecycleGroup::Maintenance,
+            &[ActiveView::IncidentReportAssistant],
+        ),
     ];
 
     pub const UTILITY_VIEWS: &'static [ActiveView] =
@@ -85,6 +91,7 @@ impl ActiveView {
             Self::TestCaseWriter => "Test Case Writer",
             Self::StoryElaborator => "Story Elaborator",
             Self::PrReviewer => "PR Reviewer",
+            Self::IncidentReportAssistant => "Incident Writer",
             Self::UsageHistory => "Usage History",
             Self::Settings => "Settings",
         }
@@ -116,6 +123,9 @@ impl ActiveView {
             Self::PrReviewer => {
                 "Run parallel multi-phase local code reviews with an AI Critic evaluation pass."
             }
+            Self::IncidentReportAssistant => {
+                "Turn unstructured incident notes into a blameless Markdown incident report through a guided interview."
+            }
             Self::UsageHistory => {
                 "Inspect 30-day token telemetry, cache savings, and per-phase LLM usage."
             }
@@ -135,6 +145,7 @@ impl ActiveView {
             Self::TestCaseWriter => LucideIcon::ClipboardCheck,
             Self::StoryElaborator => LucideIcon::MessageSquareText,
             Self::PrReviewer => LucideIcon::GitPullRequest,
+            Self::IncidentReportAssistant => LucideIcon::TriangleAlert,
             Self::UsageHistory => LucideIcon::ChartBar,
             Self::Settings => LucideIcon::Settings,
         }
@@ -176,6 +187,7 @@ pub struct AppState {
     pub test_case_writer: Entity<TestCaseWriterView>,
     pub story_elaborator: Entity<StoryElaboratorView>,
     pub pr_reviewer: Entity<PrReviewerView>,
+    pub incident_report_assistant: Entity<IncidentReportAssistantView>,
     pub usage_history: Entity<UsageHistoryView>,
     pub settings_view: Entity<SettingsView>,
 }
@@ -280,6 +292,15 @@ impl AppState {
                     cx,
                 )
             });
+            let incident_report_assistant = cx.new(|cx| {
+                IncidentReportAssistantView::new(
+                    app_state_handle.clone(),
+                    &settings,
+                    copilot_service.clone(),
+                    window,
+                    cx,
+                )
+            });
             let usage_history =
                 cx.new(|cx| UsageHistoryView::new(usage_db.clone(), window, cx));
             let settings_view = cx.new(|cx| {
@@ -333,6 +354,7 @@ impl AppState {
                 test_case_writer,
                 story_elaborator,
                 pr_reviewer,
+                incident_report_assistant,
                 usage_history,
                 settings_view,
             }
@@ -1046,7 +1068,10 @@ mod tests {
             .iter()
             .map(|(group, _)| group.label())
             .collect();
-        assert_eq!(labels, vec!["PLANNING", "ANALYSIS", "DESIGN", "DEVELOPMENT"]);
+        assert_eq!(
+            labels,
+            vec!["PLANNING", "ANALYSIS", "DESIGN", "DEVELOPMENT", "MAINTENANCE"]
+        );
 
         assert_eq!(
             ActiveView::LIFECYCLE_GROUPS,
@@ -1067,6 +1092,10 @@ mod tests {
                 (
                     LifecycleGroup::Development,
                     &[ActiveView::StoryElaborator, ActiveView::PrReviewer][..]
+                ),
+                (
+                    LifecycleGroup::Maintenance,
+                    &[ActiveView::IncidentReportAssistant][..]
                 ),
             ]
         );

@@ -158,6 +158,18 @@ impl SettingsStore {
             settings.prompts.code_explainer.general.trim().to_string();
         settings.prompts.solution_designer.general =
             settings.prompts.solution_designer.general.trim().to_string();
+        settings.prompts.incident_report_assistant.general = settings
+            .prompts
+            .incident_report_assistant
+            .general
+            .trim()
+            .to_string();
+        settings.prompts.incident_report_assistant.template = settings
+            .prompts
+            .incident_report_assistant
+            .template
+            .trim()
+            .to_string();
 
         for persona in &mut settings.pr_reviewer.personas {
             persona.name = persona.name.trim().to_string();
@@ -351,6 +363,8 @@ mod tests {
         settings.prompts.test_case_writer.general = "  Edge cases  ".to_string();
         settings.prompts.story_elaborator.general = "  Plan steps  ".to_string();
         settings.prompts.solution_designer.general = "  Prefer event-driven boundaries  ".to_string();
+        settings.prompts.incident_report_assistant.general = "  Keep tone blameless  ".to_string();
+        settings.prompts.incident_report_assistant.template = "  # Incident\n## Summary  ".to_string();
 
         SettingsStore::trim_settings(&mut settings);
 
@@ -382,6 +396,14 @@ mod tests {
         assert_eq!(
             settings.prompts.solution_designer.general,
             "Prefer event-driven boundaries"
+        );
+        assert_eq!(
+            settings.prompts.incident_report_assistant.general,
+            "Keep tone blameless"
+        );
+        assert_eq!(
+            settings.prompts.incident_report_assistant.template,
+            "# Incident\n## Summary"
         );
     }
 

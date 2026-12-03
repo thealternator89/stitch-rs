@@ -296,6 +296,9 @@ impl WorkspaceShell {
             ActiveView::TestCaseWriter => state.test_case_writer.clone().into_any_element(),
             ActiveView::StoryElaborator => state.story_elaborator.clone().into_any_element(),
             ActiveView::PrReviewer => state.pr_reviewer.clone().into_any_element(),
+            ActiveView::IncidentReportAssistant => {
+                state.incident_report_assistant.clone().into_any_element()
+            }
             ActiveView::UsageHistory => state.usage_history.clone().into_any_element(),
             ActiveView::Settings => state.settings_view.clone().into_any_element(),
         }
