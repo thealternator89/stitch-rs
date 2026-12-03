@@ -31,33 +31,33 @@ Stitch is an AI-powered desktop assistant for senior engineers, technical busine
 
 ## Core Features
 
-### Ideation
+### Planning
 
 - **T-Shirt Size Estimator**
   - Estimates effort (XS, S, M, L, XL) and complexity for a proposed change.
   - Uses Copilot with local repository access to analyse the codebase before estimating.
   - Streams live status updates showing tool steps and intermediate thoughts.
+
+### Analysis
+
 - **Code Explainer**
   - Generates comprehensive technical documentation for one part of a project. Pick a project directory, describe the feature or area in your own words, and Copilot investigates the code.
   - Copilot asks a few one-at-a-time questions to confirm scope and depth.
   - Produces documentation covering overview, architecture and components (with mermaid diagrams), data flow, key algorithms, data models, configuration, error handling, testing and open questions.
   - Request changes or expansions to the result, copy it to the clipboard, or Save as Markdown.
-
-### Architecture
-
-- **Solution Designer**
-  - Organize greenfield or high-level solution design into project subdirectories under a configurable base folder on disk, tracked via `.stitch.json`.
-  - Start new projects with a concise **Ground Rules** scoping interview to establish shared constraints and generate `README.md` plus initial stub `.md` files for each design area.
-  - Pick any planned area (or add a new one) to run an opinionated `/grill-me` interview that writes the high-level design Markdown directly to disk and displays it in Stitch.
-  - Track area progress (`Planned`, `Drafted`, `Finalized`), refine existing docs, re-design via Q&A, reload from disk, or open the project folder.
 - **Diagram Builder**
   - Start from a plain-text description and optionally attach a local project directory for read-only codebase investigation.
   - Two-panel workspace with a live rendered Mermaid preview (zoom, pan, fit-to-view, Light/Dark theme toggle, and read-only Code inspection) alongside a one-sided change feed.
   - Automatically validates Mermaid syntax and triggers up to 3 Copilot auto-fix attempts on parse/render errors (with manual Retry Fix and broken-source inspection if exhausted).
   - In-memory snapshot history with Undo/Redo (`Cmd/Ctrl+Z` and `Shift+Cmd/Ctrl+Z`), keeping subsequent AI edits anchored to the active snapshot.
   - Copy Mermaid syntax or PNG image to clipboard, and save diagrams to disk as `.mmd`, `.svg`, or `.png`.
+- **Solution Designer**
+  - Organize greenfield or high-level solution design into project subdirectories under a configurable base folder on disk, tracked via `.stitch.json`.
+  - Start new projects with a concise **Ground Rules** scoping interview to establish shared constraints and generate `README.md` plus initial stub `.md` files for each design area.
+  - Pick any planned area (or add a new one) to run an opinionated `/grill-me` interview that writes the high-level design Markdown directly to disk and displays it in Stitch.
+  - Track area progress (`Planned`, `Drafted`, `Finalized`), refine existing docs, re-design via Q&A, reload from disk, or open the project folder.
 
-### Planning
+### Design
 
 - **Story Writer**
   - Card-based UI for configuring story generation.
@@ -65,6 +65,14 @@ Stitch is an AI-powered desktop assistant for senior engineers, technical busine
   - Feature ID autocomplete for Azure DevOps and GitHub.
   - Generates structured stories (title, description, acceptance criteria) with your chosen AI model.
   - Select generated stories and write them back as new stories or issues linked to the Feature.
+- **Test Case Writer**
+  - Search Azure DevOps work items or GitHub issues as context via autocomplete.
+  - Generates test cases from ticket context with a selectable model.
+  - Edit generated cases: reorder, delete and restore rows.
+  - Write back as comments or child tasks / sub-issues.
+
+### Development
+
 - **Story Elaborator**
   - Multi-turn chat with Copilot that turns tickets into detailed markdown implementation plans.
   - Isolated worktrees and branch selection, so your working directory is left alone.
@@ -72,14 +80,6 @@ Stitch is an AI-powered desktop assistant for senior engineers, technical busine
   - Automatically retrieves Confluence pages linked from the ticket.
   - Save the plan to the repo (e.g. `implementation_plan.md`) and/or post it as a ticket comment.
   - Request changes or expansions to the result, copy it to the clipboard, or Save as Markdown.
-- **Test Case Writer**
-  - Search Azure DevOps work items or GitHub issues as context via autocomplete.
-  - Generates test cases from ticket context with a selectable model.
-  - Edit generated cases: reorder, delete and restore rows.
-  - Write back as comments or child tasks / sub-issues.
-
-### Review
-
 - **PR Reviewer**
   - Multi-phase automated reviews driven by your local guidelines.
   - Parallel phase execution using an async worker pool.

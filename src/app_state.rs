@@ -53,23 +53,23 @@ pub enum ActiveView {
 
 impl ActiveView {
     pub const LIFECYCLE_GROUPS: &'static [(LifecycleGroup, &'static [ActiveView])] = &[
+        (LifecycleGroup::Planning, &[ActiveView::TShirtEstimator]),
         (
-            LifecycleGroup::Ideation,
-            &[ActiveView::TShirtEstimator, ActiveView::CodeExplainer],
-        ),
-        (
-            LifecycleGroup::Architecture,
-            &[ActiveView::SolutionDesigner, ActiveView::DiagramBuilder],
-        ),
-        (
-            LifecycleGroup::Planning,
+            LifecycleGroup::Analysis,
             &[
-                ActiveView::StoryWriter,
-                ActiveView::StoryElaborator,
-                ActiveView::TestCaseWriter,
+                ActiveView::CodeExplainer,
+                ActiveView::DiagramBuilder,
+                ActiveView::SolutionDesigner,
             ],
         ),
-        (LifecycleGroup::Review, &[ActiveView::PrReviewer]),
+        (
+            LifecycleGroup::Design,
+            &[ActiveView::StoryWriter, ActiveView::TestCaseWriter],
+        ),
+        (
+            LifecycleGroup::Development,
+            &[ActiveView::StoryElaborator, ActiveView::PrReviewer],
+        ),
     ];
 
     pub const UTILITY_VIEWS: &'static [ActiveView] =
@@ -1034,4 +1034,41 @@ pub fn install_ready_update(app_state: Entity<AppState>, window: &mut Window, cx
             });
         })
         .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lifecycle_groups_follow_sdlc_phases_and_tool_order() {
+        let labels: Vec<&str> = ActiveView::LIFECYCLE_GROUPS
+            .iter()
+            .map(|(group, _)| group.label())
+            .collect();
+        assert_eq!(labels, vec!["PLANNING", "ANALYSIS", "DESIGN", "DEVELOPMENT"]);
+
+        assert_eq!(
+            ActiveView::LIFECYCLE_GROUPS,
+            &[
+                (LifecycleGroup::Planning, &[ActiveView::TShirtEstimator][..]),
+                (
+                    LifecycleGroup::Analysis,
+                    &[
+                        ActiveView::CodeExplainer,
+                        ActiveView::DiagramBuilder,
+                        ActiveView::SolutionDesigner,
+                    ][..]
+                ),
+                (
+                    LifecycleGroup::Design,
+                    &[ActiveView::StoryWriter, ActiveView::TestCaseWriter][..]
+                ),
+                (
+                    LifecycleGroup::Development,
+                    &[ActiveView::StoryElaborator, ActiveView::PrReviewer][..]
+                ),
+            ]
+        );
+    }
 }

@@ -306,22 +306,22 @@ impl Default for CopilotAuthStatus {
     }
 }
 
-/// Lifecycle stage grouping used in the Left Activity Rail.
+/// SDLC phase grouping used in the Left Activity Rail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LifecycleGroup {
-    Ideation,
-    Architecture,
     Planning,
-    Review,
+    Analysis,
+    Design,
+    Development,
 }
 
 impl LifecycleGroup {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Ideation => "IDEATION",
-            Self::Architecture => "ARCHITECTURE",
             Self::Planning => "PLANNING",
-            Self::Review => "REVIEW",
+            Self::Analysis => "ANALYSIS",
+            Self::Design => "DESIGN",
+            Self::Development => "DEVELOPMENT",
         }
     }
 }
