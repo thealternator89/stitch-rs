@@ -20,14 +20,11 @@ Stitch is an AI-powered desktop assistant for senior engineers, technical busine
 
 ## Key Benefits
 
-- **Stop Context Switching**: Search and pull tickets from Azure DevOps or GitHub, fetch Confluence page context, and read from or write to your local git repository from one interface.
-- **AI-Powered Code Reviews on Your Terms**: Define your own review guidelines, group them by phases, target them at specific file types, and review code locally before publishing.
-- **Deep Code-Aware Ticket Elaboration**: Run interactive Q&A sessions with Copilot that can inspect your workspace, retrieve linked Confluence docs and write implementation plans into your repo.
-- **Accelerate Planning and Testing**: Generate user stories and test cases from tickets, then push them back to Azure DevOps or GitHub.
-- **Rapid T-Shirt Estimation**: Estimate the size (XS–XL) and complexity of a change by letting Copilot inspect your repo through isolated git worktrees.
-- **Instant Code Documentation**: Have Copilot investigate any part of a codebase and write structured, diagram-rich technical documentation you can save as Markdown.
-- **AI-Assisted Solution Design**: Run guided `/grill-me` interviews to scope new projects, break them into design areas, and iteratively draft high-level Markdown architecture docs on disk.
-- **AI-Assisted Diagram Building**: Describe a diagram or attach a project directory for read-only investigation, iterate via a one-sided change feed with automatic Mermaid syntax validation, undo/redo snapshots, and export as `.mmd`, `.svg`, or `.png`.
+- **Stop Context Switching**: Connect Azure DevOps or GitHub, Confluence, and your local git repositories in one desktop workspace.
+- **Codebase-Aware AI Across the SDLC**: Ground estimates, architecture docs, diagrams, implementation plans, and code reviews in your actual repository—not generic chat prompts.
+- **Safe, Isolated Execution**: Repo-inspecting workflows run in isolated git worktrees so your working directory stays untouched.
+- **Human-in-the-Loop Control**: Guided interviews, an interactive Critic pass for PR reviews, and editable outputs let you steer and approve everything before saving or publishing.
+- **Local-First & Cost-Transparent**: Credentials stay in your OS keychain, and built-in SQLite telemetry tracks token and model usage across every run.
 
 ## Core Features
 
@@ -88,6 +85,15 @@ Stitch is an AI-powered desktop assistant for senior engineers, technical busine
   - **Critic phase**: approve, edit, reject, merge or reply to AI comments before posting.
   - Reads existing PR comment threads, and posts line-anchored comments to Azure DevOps / GitHub.
   - Prevents the machine from sleeping during a review.
+
+### Maintenance
+
+- **Incident Writer**
+  - Turns unstructured incident notes into a blameless Markdown incident report through a guided, one-question-at-a-time `/grill-me` interview.
+  - Purely conversational (no repository or filesystem access), with fact-grounded clickable suggested answers plus **I don't know** (marks `[TBD]` and adds to `## Open Questions`) and **Not Applicable** (excludes the topic) quick responses.
+  - Click **Proceed** mid-interview to draft the report early from confirmed facts, or request refinements to the generated report.
+  - Customise general instructions and the default Markdown report template in **Settings**.
+  - Copy the final report to the clipboard or Save as Markdown.
 
 ### History
 
@@ -155,7 +161,7 @@ cargo clippy
     ├── features/                # Feature slices: tshirt_estimator, code_explainer,
     │                            # solution_designer, diagram_builder, story_writer,
     │                            # test_case_writer, story_elaborator, pr_reviewer,
-    │                            # history, settings
+    │                            # incident_report_assistant, history, settings
     └── ui/                      # Workspace shell and shared components
 ```
 
