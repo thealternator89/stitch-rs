@@ -5,18 +5,7 @@
   </picture>
 </p>
 
-> **🦀 This is a native Rust port of [Stitch](https://github.com/thealternator89/stitch), originally an Electron app.**
-> It reimplements the same workflows using [GPUI](https://www.gpui.rs/) (via [`gpui-kit`](https://crates.io/crates/gpui-kit)) and the Rust GitHub Copilot SDK.
->
-> **Benefits of the port:**
->
-> - **Native and fast**: GPU-accelerated UI in a single process, with no bundled Chromium or Node.js runtime. Lower memory use and quicker startup.
-> - **No Node.js / npm required**: The Rust Copilot SDK manages its runtime itself, so the Copilot CLI installer wizard and Node detection from the Electron version are gone.
-> - **Single process, typed state**: Electron's renderer/main IPC is replaced by typed async channels on a `tokio` runtime. Long-running Copilot sessions and git worktrees keep running when you switch tools.
-> - **Small, self-contained binary**: Built with `cargo`, with a local SQLite history database and secrets stored in the OS keychain.
-> - **Clean-slate storage**: The port starts with fresh settings and history, with no legacy Electron migration code.
-
-Stitch is an AI-powered desktop assistant for senior engineers, technical business analysts and product owners. It connects your local codebase, Azure DevOps / GitHub, Confluence documentation and GitHub Copilot. It automates tedious project tasks, plans implementation paths and performs deep, context-aware code reviews.
+Stitch is a native Rust AI-powered desktop assistant for senior engineers, technical business analysts and product owners, built with [GPUI](https://www.gpui.rs/) and the Rust GitHub Copilot SDK. It connects your local codebase, Azure DevOps / GitHub, Confluence documentation and GitHub Copilot to automate tedious project tasks, plan implementation paths and perform deep, context-aware code reviews.
 
 ## Key Benefits
 
