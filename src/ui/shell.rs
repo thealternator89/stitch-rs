@@ -25,6 +25,7 @@ use crate::infrastructure::updater::UpdateStatus;
 use crate::types::{CopilotAuthStatus, ThemeMode};
 use crate::ui::components::auth_modal::open_copilot_auth_modal;
 use crate::ui::components::{open_update_modal, render_usage_stats_toast};
+use crate::ui::landing::render_landing_page;
 
 const REPORT_ISSUE_URL: &str = "https://github.com/thealternator89/stitch-rs/issues";
 const SIDEBAR_WIDTH: f32 = 224.0;
@@ -126,7 +127,9 @@ impl WorkspaceShell {
         self.toast_timer_gen += 1;
         let generation = self.toast_timer_gen;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(USAGE_TOAST_AUTO_DISMISS).await;
+            cx.background_executor()
+                .timer(USAGE_TOAST_AUTO_DISMISS)
+                .await;
             let _ = this.update(cx, |this, cx| {
                 if this.toast_timer_gen == generation && !this.toast_hovered {
                     this.app_state.update(cx, |s, cx| {
@@ -221,7 +224,7 @@ impl WorkspaceShell {
 
     fn build_nav_item(&self, view: ActiveView, cx: &App) -> SidebarMenuItem {
         let state = self.app_state.read(cx);
-        let is_active = state.active_view == view;
+        let is_active = state.active_view == Some(view);
         let is_running = state.is_task_running(view);
         let app_state = self.app_state.clone();
 
@@ -242,7 +245,11 @@ impl WorkspaceShell {
         item
     }
 
-    fn render_activity_rail(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_activity_rail(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let collapsed = self.sidebar_collapsed;
         let sidebar_border = cx.theme().sidebar_border;
 
@@ -287,21 +294,29 @@ impl WorkspaceShell {
     }
 
     fn render_active_view(&self, cx: &App) -> AnyElement {
-        let state = self.app_state.read(cx);
-        match state.active_view {
-            ActiveView::TShirtEstimator => state.tshirt_estimator.clone().into_any_element(),
-            ActiveView::CodeExplainer => state.code_explainer.clone().into_any_element(),
-            ActiveView::SolutionDesigner => state.solution_designer.clone().into_any_element(),
-            ActiveView::DiagramBuilder => state.diagram_builder.clone().into_any_element(),
-            ActiveView::StoryWriter => state.story_writer.clone().into_any_element(),
-            ActiveView::TestCaseWriter => state.test_case_writer.clone().into_any_element(),
-            ActiveView::StoryElaborator => state.story_elaborator.clone().into_any_element(),
-            ActiveView::PrReviewer => state.pr_reviewer.clone().into_any_element(),
-            ActiveView::IncidentReportAssistant => {
-                state.incident_report_assistant.clone().into_any_element()
+        let active_view = self.app_state.read(cx).active_view;
+        match active_view {
+            None => render_landing_page(&self.app_state, cx),
+            Some(view) => {
+                let state = self.app_state.read(cx);
+                match view {
+                    ActiveView::TShirtEstimator => state.tshirt_estimator.clone().into_any_element(),
+                    ActiveView::CodeExplainer => state.code_explainer.clone().into_any_element(),
+                    ActiveView::SolutionDesigner => {
+                        state.solution_designer.clone().into_any_element()
+                    }
+                    ActiveView::DiagramBuilder => state.diagram_builder.clone().into_any_element(),
+                    ActiveView::StoryWriter => state.story_writer.clone().into_any_element(),
+                    ActiveView::TestCaseWriter => state.test_case_writer.clone().into_any_element(),
+                    ActiveView::StoryElaborator => state.story_elaborator.clone().into_any_element(),
+                    ActiveView::PrReviewer => state.pr_reviewer.clone().into_any_element(),
+                    ActiveView::IncidentReportAssistant => {
+                        state.incident_report_assistant.clone().into_any_element()
+                    }
+                    ActiveView::UsageHistory => state.usage_history.clone().into_any_element(),
+                    ActiveView::Settings => state.settings_view.clone().into_any_element(),
+                }
             }
-            ActiveView::UsageHistory => state.usage_history.clone().into_any_element(),
-            ActiveView::Settings => state.settings_view.clone().into_any_element(),
         }
     }
 

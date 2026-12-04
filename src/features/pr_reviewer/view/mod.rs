@@ -270,7 +270,7 @@ impl PrReviewerView {
             ) = {
                 let state = app_state.read(cx);
                 (
-                    state.active_view == ActiveView::PrReviewer,
+                    state.active_view == Some(ActiveView::PrReviewer),
                     is_code_source_configured(&state.settings),
                     state.copilot_models.clone(),
                     state.models_loading,

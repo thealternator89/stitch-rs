@@ -158,7 +158,7 @@ impl ActiveView {
 /// Switching `active_view` swaps which entity renders in the workspace without
 /// dropping any background view or its in-flight async tasks.
 pub struct AppState {
-    pub active_view: ActiveView,
+    pub active_view: Option<ActiveView>,
     pub settings_store: Arc<SettingsStore>,
     pub settings: AppSettings,
     pub github_auth: Arc<GitHubAuthService>,
@@ -333,7 +333,7 @@ impl AppState {
             .detach();
 
             Self {
-                active_view: ActiveView::default(),
+                active_view: None,
                 settings_store,
                 settings,
                 github_auth,
@@ -377,11 +377,11 @@ impl AppState {
     }
 
     pub fn set_active_view(&mut self, view: ActiveView) {
-        self.active_view = view;
+        self.active_view = Some(view);
     }
 
     pub fn navigate_to_settings_tab(&mut self, tab: SettingsTab, cx: &mut App) {
-        self.active_view = ActiveView::Settings;
+        self.active_view = Some(ActiveView::Settings);
         self.settings_view.update(cx, |view, cx| {
             view.set_tab(tab);
             cx.notify();
@@ -437,7 +437,9 @@ impl AppState {
         if self.active_tasks.is_empty() {
             return None;
         }
-        if let Some(&p) = self.task_progress.get(&self.active_view) {
+        if let Some(active) = self.active_view
+            && let Some(&p) = self.task_progress.get(&active)
+        {
             return Some(p);
         }
         if let Some(&p) = self.task_progress.values().next() {
@@ -646,13 +648,15 @@ impl AppState {
         if count == 0 {
             return None;
         }
-        if let Some(status) = self.active_tasks.get(&self.active_view) {
+        if let Some(active) = self.active_view
+            && let Some(status) = self.active_tasks.get(&active)
+        {
             if count == 1 {
-                return Some(format!("{}: {}", self.active_view.label(), status));
+                return Some(format!("{}: {}", active.label(), status));
             }
             return Some(format!(
                 "{}: {} (+{} more)",
-                self.active_view.label(),
+                active.label(),
                 status,
                 count - 1
             ));
