@@ -352,7 +352,9 @@ impl StoryElaboratorView {
             .spawn(cx, async move |cx| {
                 let res = spawn_tokio(async move {
                     let provider = build_issue_tracker_provider(&settings)?;
-                    provider.add_comment(&ticket_id, &comment_text, false).await?;
+                    provider
+                        .add_comment(&ticket_id, &comment_text, false)
+                        .await?;
                     Ok::<_, anyhow::Error>(format!(
                         "Implementation plan added as comment on ticket #{ticket_id}."
                     ))

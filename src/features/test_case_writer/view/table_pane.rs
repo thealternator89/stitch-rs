@@ -435,7 +435,14 @@ impl TestCaseWriterView {
             } else {
                 active_num += 1;
                 let display_id = format!("TC-{active_num}");
-                row_elements.push(self.render_active_row(index, row, &display_id, total, theme, cx));
+                row_elements.push(self.render_active_row(
+                    index,
+                    row,
+                    &display_id,
+                    total,
+                    theme,
+                    cx,
+                ));
             }
         }
 
@@ -569,9 +576,11 @@ impl TestCaseWriterView {
                     base.border_t_2()
                 }
             })
-            .on_drop(cx.listener(move |this, dragged: &DraggedTestCaseRow, _, cx| {
-                this.move_row(dragged.from_index, index, cx);
-            }))
+            .on_drop(
+                cx.listener(move |this, dragged: &DraggedTestCaseRow, _, cx| {
+                    this.move_row(dragged.from_index, index, cx);
+                }),
+            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.selected_row_uid = Some(uid);
                 window.focus(&this.table_focus_handle, cx);
@@ -715,9 +724,11 @@ impl TestCaseWriterView {
                     base.border_t_2()
                 }
             })
-            .on_drop(cx.listener(move |this, dragged: &DraggedTestCaseRow, _, cx| {
-                this.move_row(dragged.from_index, index, cx);
-            }))
+            .on_drop(
+                cx.listener(move |this, dragged: &DraggedTestCaseRow, _, cx| {
+                    this.move_row(dragged.from_index, index, cx);
+                }),
+            )
             .child(
                 div()
                     .w(px(COL_ID_WIDTH_PX))
@@ -817,7 +828,11 @@ fn render_table_header(theme: &Theme) -> impl IntoElement {
         )
 }
 
-fn table_text_cell(width_frac: f32, text: impl Into<SharedString>, color: Hsla) -> impl IntoElement {
+fn table_text_cell(
+    width_frac: f32,
+    text: impl Into<SharedString>,
+    color: Hsla,
+) -> impl IntoElement {
     div()
         .w(relative(width_frac))
         .flex_shrink_0()

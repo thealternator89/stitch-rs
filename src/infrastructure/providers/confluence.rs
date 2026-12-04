@@ -205,9 +205,11 @@ impl DocumentationProvider for ConfluenceClient {
             while let Some(seg) = segments.next() {
                 if seg == "pages"
                     && let Some(next) = segments.next()
-                        && !next.is_empty() && next.chars().all(|c| c.is_ascii_digit()) {
-                            return Some(next.to_string());
-                        }
+                    && !next.is_empty()
+                    && next.chars().all(|c| c.is_ascii_digit())
+                {
+                    return Some(next.to_string());
+                }
             }
         }
 
@@ -395,9 +397,10 @@ mod tests {
         assert!(client.is_doc_page_url(
             "https://acme.atlassian.net/wiki/pages/viewpage.action?pageId=424242"
         ));
-        assert!(!client.is_doc_page_url(
-            "https://other.atlassian.net/wiki/spaces/ENG/pages/987654/Spec"
-        ));
+        assert!(
+            !client
+                .is_doc_page_url("https://other.atlassian.net/wiki/spaces/ENG/pages/987654/Spec")
+        );
         assert!(!client.is_doc_page_url("https://acme.atlassian.net/wiki/spaces/ENG/overview"));
 
         assert_eq!(

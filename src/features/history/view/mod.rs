@@ -41,20 +41,15 @@ pub struct UsageHistoryView {
 }
 
 impl UsageHistoryView {
-    pub fn new(
-        usage_db: Arc<UsageDatabase>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(usage_db: Arc<UsageDatabase>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Search by ticket, PR, Confluence ID, output, or pushed status...")
         });
 
         let initial_items = build_tool_select_items(&[]);
-        let tool_select = cx.new(|cx| {
-            SelectState::new(initial_items, Some(IndexPath::new(0)), window, cx)
-        });
+        let tool_select =
+            cx.new(|cx| SelectState::new(initial_items, Some(IndexPath::new(0)), window, cx));
 
         let search_sub = cx.subscribe(&search_input, |this, input, event, cx| {
             if matches!(event, InputEvent::Change) {

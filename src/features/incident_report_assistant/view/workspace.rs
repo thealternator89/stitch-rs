@@ -49,18 +49,14 @@ impl IncidentReportAssistantView {
                             .flex_1()
                             .min_w_0()
                             .gap_1()
-                            .child(
-                                h_flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(render_context_pill(
-                                        LucideIcon::Cpu,
-                                        self.selected_model.clone(),
-                                        false,
-                                        cx,
-                                    )),
-                            )
+                            .child(h_flex().flex_wrap().items_center().gap_2().child(
+                                render_context_pill(
+                                    LucideIcon::Cpu,
+                                    self.selected_model.clone(),
+                                    false,
+                                    cx,
+                                ),
+                            ))
                             .when(!dump_summary.is_empty(), |col| {
                                 col.child(
                                     div()
@@ -146,9 +142,7 @@ impl IncidentReportAssistantView {
         let stage_pill: Option<(&'static str, gpui_kit::Hsla)> = match self.stage {
             Stage::Idle => None,
             Stage::Interviewing if self.is_generating => Some(("Interviewing...", theme.primary)),
-            Stage::Interviewing if self.is_waiting_for_user => {
-                Some(("Waiting for reply", indigo))
-            }
+            Stage::Interviewing if self.is_waiting_for_user => Some(("Waiting for reply", indigo)),
             Stage::Interviewing => Some(("Active session", theme.muted_foreground)),
             Stage::ReportReady => Some(("Report ready", green)),
         };
@@ -196,9 +190,10 @@ impl IncidentReportAssistantView {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child("Incident Interview"),
                             )
-                            .when(self.stage == Stage::Interviewing && self.is_generating, |row| {
-                                row.child(Spinner::new().small().color(theme.primary))
-                            })
+                            .when(
+                                self.stage == Stage::Interviewing && self.is_generating,
+                                |row| row.child(Spinner::new().small().color(theme.primary)),
+                            )
                             .when_some(stage_pill, |row, (label, color)| {
                                 row.child(
                                     div()
@@ -251,7 +246,14 @@ impl IncidentReportAssistantView {
                             }),
                     ),
             )
-            .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(body))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(body),
+            )
     }
 
     fn render_interviewing_stage(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -334,16 +336,24 @@ impl IncidentReportAssistantView {
                                 || !self.current_suggestions.is_empty()),
                         |footer| {
                             let chips =
-                                self.current_suggestions.iter().enumerate().map(|(idx, sug)| {
-                                    let value = sug.clone();
-                                    Button::new(("incident-suggestion", idx))
-                                        .small()
-                                        .disabled(self.is_generating)
-                                        .label(sug.clone())
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.submit_answer(value.clone(), false, window, cx);
-                                        }))
-                                });
+                                self.current_suggestions
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(idx, sug)| {
+                                        let value = sug.clone();
+                                        Button::new(("incident-suggestion", idx))
+                                            .small()
+                                            .disabled(self.is_generating)
+                                            .label(sug.clone())
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.submit_answer(
+                                                    value.clone(),
+                                                    false,
+                                                    window,
+                                                    cx,
+                                                );
+                                            }))
+                                    });
                             footer.child(
                                 v_flex()
                                     .gap_1p5()
@@ -357,7 +367,9 @@ impl IncidentReportAssistantView {
                                                         .text_xs()
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .text_color(theme.muted_foreground)
-                                                        .child("Suggested answers (click to reply):"),
+                                                        .child(
+                                                            "Suggested answers (click to reply):",
+                                                        ),
                                                 )
                                             })
                                             .when(self.current_question_required, |row| {
@@ -579,7 +591,9 @@ impl IncidentReportAssistantView {
                             .gap_3()
                             .when_some(self.saved_path.clone(), |row, fb| {
                                 let (color, icon, msg) = match fb {
-                                    Ok(p) => (green, LucideIcon::FileCheck, format!("Saved to {p}")),
+                                    Ok(p) => {
+                                        (green, LucideIcon::FileCheck, format!("Saved to {p}"))
+                                    }
                                     Err(e) => (red, LucideIcon::CircleAlert, e),
                                 };
                                 row.child(

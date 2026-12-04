@@ -3,7 +3,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, Context, FontWeight, Hsla, IntoElement, ParentElement as _, SharedString,
     Styled as _, div, hsla, prelude::FluentBuilder as _, px,
@@ -295,11 +297,7 @@ impl StoryWriterView {
                             .child(
                                 Icon::new(LucideIcon::Book)
                                     .small()
-                                    .text_color(if is_created {
-                                        green
-                                    } else {
-                                        theme.primary
-                                    }),
+                                    .text_color(if is_created { green } else { theme.primary }),
                             )
                             .child(
                                 div()
@@ -465,11 +463,13 @@ impl StoryWriterView {
                             .text_color(theme.muted_foreground)
                             .child("DESCRIPTION"),
                     )
-                    .child(v_flex().gap_2().text_sm().children(
-                        item.story.description.split("\n\n").map(|para| {
-                            div().text_color(theme.foreground).child(para.to_string())
-                        }),
-                    )),
+                    .child(
+                        v_flex().gap_2().text_sm().children(
+                            item.story.description.split("\n\n").map(|para| {
+                                div().text_color(theme.foreground).child(para.to_string())
+                            }),
+                        ),
+                    ),
             )
             .child(
                 v_flex()

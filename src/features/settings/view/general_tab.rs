@@ -61,7 +61,11 @@ impl SettingsView {
                         cx.notify();
                     });
                 });
-            if is_active { btn.primary() } else { btn.ghost() }
+            if is_active {
+                btn.primary()
+            } else {
+                btn.ghost()
+            }
         };
 
         v_flex()
@@ -90,8 +94,16 @@ impl SettingsView {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(mode_button("theme-auto", ThemeMode::Auto, LucideIcon::Monitor))
-                    .child(mode_button("theme-light", ThemeMode::Light, LucideIcon::Sun))
+                    .child(mode_button(
+                        "theme-auto",
+                        ThemeMode::Auto,
+                        LucideIcon::Monitor,
+                    ))
+                    .child(mode_button(
+                        "theme-light",
+                        ThemeMode::Light,
+                        LucideIcon::Sun,
+                    ))
                     .child(mode_button("theme-dark", ThemeMode::Dark, LucideIcon::Moon)),
             )
     }
@@ -396,7 +408,10 @@ impl SettingsView {
             },
             UpdateStatus::Checking => "Checking for updates...".to_string(),
             UpdateStatus::UpToDate { checked_at } => {
-                format!("Up to date (checked at {}).", checked_at.format("%H:%M UTC"))
+                format!(
+                    "Up to date (checked at {}).",
+                    checked_at.format("%H:%M UTC")
+                )
             }
             UpdateStatus::Available { info, .. } => {
                 format!("Update v{} is available.", info.version)

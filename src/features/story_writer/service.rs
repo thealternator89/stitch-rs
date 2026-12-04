@@ -117,10 +117,11 @@ async fn run_story_generation_task(
     let mut story_count = 0usize;
     let stream_res = CopilotService::send_and_collect_stream(&session, &prompt, cancel_rx, |ev| {
         if let StreamEvent::JsonLine(line) = ev
-            && let Some(story) = parse_story_jsonl_line(&line) {
-                story_count += 1;
-                let _ = tx.send(StoryGenerationStreamEvent::Story(story));
-            }
+            && let Some(story) = parse_story_jsonl_line(&line)
+        {
+            story_count += 1;
+            let _ = tx.send(StoryGenerationStreamEvent::Story(story));
+        }
     })
     .await;
 
@@ -155,7 +156,12 @@ mod tests {
 
         assert!(parse_story_jsonl_line("```json").is_none());
         assert!(parse_story_jsonl_line("   ").is_none());
-        assert!(parse_story_jsonl_line(r#"{"title": "  ", "description": "x", "acceptanceCriteria": "y"}"#).is_none());
+        assert!(
+            parse_story_jsonl_line(
+                r#"{"title": "  ", "description": "x", "acceptanceCriteria": "y"}"#
+            )
+            .is_none()
+        );
         assert!(parse_story_jsonl_line("not json").is_none());
     }
 

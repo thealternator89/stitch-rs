@@ -33,9 +33,7 @@ impl SolutionDesignerView {
                 app_state.update(cx, |state, cx| {
                     state.settings.solution_design_base_dir = Some(selected);
                     if let Err(err) = state.save_settings() {
-                        eprintln!(
-                            "Warning: failed to save solution_design_base_dir: {err}"
-                        );
+                        eprintln!("Warning: failed to save solution_design_base_dir: {err}");
                     }
                     cx.notify();
                 });
@@ -289,10 +287,7 @@ impl SolutionDesignerView {
                                 let notice = if permanent {
                                     format!("Permanently deleted \"{project_name}\".")
                                 } else {
-                                    format!(
-                                        "Moved \"{project_name}\" to the {}.",
-                                        os_trash_name()
-                                    )
+                                    format!("Moved \"{project_name}\" to the {}.", os_trash_name())
                                 };
                                 this.finish_project_deleted(&project.dir, notice, window, cx);
                             }
@@ -509,11 +504,7 @@ impl SolutionDesignerView {
         cx.notify();
     }
 
-    pub(super) fn mark_ground_rules_ready(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn mark_ground_rules_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.active_project.as_mut() else {
             return;
         };

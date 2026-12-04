@@ -142,10 +142,14 @@ mod tests {
             &docs,
         );
 
-        assert!(prompt.contains("<custom_instructions>\nKeep plan concise with bullet points.\n</custom_instructions>"));
+        assert!(prompt.contains(
+            "<custom_instructions>\nKeep plan concise with bullet points.\n</custom_instructions>"
+        ));
         assert!(prompt.contains("<ticket>\nID: 108"));
         assert!(prompt.contains("Acceptance Criteria: * Redirects to IdP\n</ticket>"));
-        assert!(prompt.contains("<additional_context>\nPrioritize PKCE flow\n</additional_context>"));
+        assert!(
+            prompt.contains("<additional_context>\nPrioritize PKCE flow\n</additional_context>")
+        );
         assert!(prompt.contains("Read-only access to the local repository"));
         assert!(prompt.contains("<available_documentation>"));
         assert!(prompt.contains(r#"- "Auth Architecture" (ID: 5544)"#));

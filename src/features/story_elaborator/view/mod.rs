@@ -99,9 +99,8 @@ impl StoryElaboratorView {
             )
         });
 
-        let repo_path_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("/path/to/local/repo (optional)")
-        });
+        let repo_path_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("/path/to/local/repo (optional)"));
         let branch_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("develop")
@@ -112,9 +111,8 @@ impl StoryElaboratorView {
                 "e.g., steer Copilot to focus on frontend architecture, database setup, or edge cases...",
             )
         });
-        let reply_input = cx.new(|cx| {
-            new_chat_input_state("Type your answer and press Enter...", window, cx)
-        });
+        let reply_input =
+            cx.new(|cx| new_chat_input_state("Type your answer and press Enter...", window, cx));
         let refinement_input = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder(
                 "Describe what changes you want to make (e.g., 'Split into two PRs' or 'Add migration rollback steps')...",
@@ -159,10 +157,9 @@ impl StoryElaboratorView {
             cx.notify();
         });
 
-        let ticket_sub =
-            cx.subscribe_in(&ticket_search, window, |this, _, event, window, cx| {
-                this.handle_ticket_autocomplete_event(event.clone(), window, cx);
-            });
+        let ticket_sub = cx.subscribe_in(&ticket_search, window, |this, _, event, window, cx| {
+            this.handle_ticket_autocomplete_event(event.clone(), window, cx);
+        });
 
         let repo_sub = cx.subscribe(&repo_path_input, |_, _, event, cx| {
             if matches!(event, InputEvent::Change) {

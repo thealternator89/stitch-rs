@@ -151,15 +151,16 @@ pub fn parse_frontmatter(content: &str) -> (HashMap<String, Vec<String>>, String
         }
 
         if let Some(after_dash) = trimmed.strip_prefix('-')
-            && (after_dash.is_empty() || after_dash.starts_with(char::is_whitespace)) {
-                if let Some(ref key) = current_key {
-                    let item = unquote_yaml_value(after_dash);
-                    if !item.is_empty() {
-                        frontmatter.entry(key.clone()).or_default().push(item);
-                    }
+            && (after_dash.is_empty() || after_dash.starts_with(char::is_whitespace))
+        {
+            if let Some(ref key) = current_key {
+                let item = unquote_yaml_value(after_dash);
+                if !item.is_empty() {
+                    frontmatter.entry(key.clone()).or_default().push(item);
                 }
-                continue;
             }
+            continue;
+        }
 
         if let Some((raw_key, raw_val)) = raw_line.split_once(':') {
             let key = raw_key.trim().to_ascii_lowercase();
@@ -208,12 +209,12 @@ fn apply_template_file(
     if let (Ok(canon_tpl_dir), Ok(canon_candidate)) = (
         std::fs::canonicalize(templates_dir),
         std::fs::canonicalize(&candidate_path),
-    )
-        && !canon_candidate.starts_with(&canon_tpl_dir) {
-            return Err(format!(
-                "Directory traversal detected in template path: {template_name}"
-            ));
-        }
+    ) && !canon_candidate.starts_with(&canon_tpl_dir)
+    {
+        return Err(format!(
+            "Directory traversal detected in template path: {template_name}"
+        ));
+    }
 
     let template_content = std::fs::read_to_string(&candidate_path).map_err(|err| {
         format!(
@@ -272,10 +273,7 @@ pub fn load_phases_from_dir(root_dir: &Path) -> Vec<ReviewPhase> {
     for file in md_files {
         let full_path = phases_dir.join(&file);
         let Ok(content) = std::fs::read_to_string(&full_path) else {
-            eprintln!(
-                "Warning: failed to read phase file {}",
-                full_path.display()
-            );
+            eprintln!("Warning: failed to read phase file {}", full_path.display());
             continue;
         };
 
@@ -346,7 +344,10 @@ pub fn load_phases_from_dir(root_dir: &Path) -> Vec<ReviewPhase> {
                 (Some(_), None) => return std::cmp::Ordering::Less,
                 (None, Some(_)) => return std::cmp::Ordering::Greater,
                 (None, None) => {
-                    let cmp = ga.to_lowercase().cmp(&gb.to_lowercase()).then_with(|| ga.cmp(gb));
+                    let cmp = ga
+                        .to_lowercase()
+                        .cmp(&gb.to_lowercase())
+                        .then_with(|| ga.cmp(gb));
                     if cmp != std::cmp::Ordering::Equal {
                         return cmp;
                     }
@@ -444,11 +445,7 @@ Check auth boundaries cleanly.
         let root = temp_test_dir("tpl");
         let (phases_dir, templates_dir) = ensure_pr_reviewer_dirs(&root).expect("dirs");
 
-        std::fs::write(
-            templates_dir.join("base.md"),
-            "HEADER\n<%content%>\nFOOTER",
-        )
-        .unwrap();
+        std::fs::write(templates_dir.join("base.md"), "HEADER\n<%content%>\nFOOTER").unwrap();
         std::fs::write(templates_dir.join("broken.md"), "NO PLACEHOLDER HERE").unwrap();
         std::fs::write(root.join("secret.md"), "OUTSIDE TEMPLATES <%content%>").unwrap();
 
@@ -516,7 +513,11 @@ Check auth boundaries cleanly.
         std::fs::write(phases_dir.join("z-alpha.md"), "---\ngroup: Alpha\n---\nA").unwrap();
         std::fs::write(phases_dir.join("b-sec.md"), "---\ngroup: Security\n---\nS2").unwrap();
         std::fs::write(phases_dir.join("a-sec.md"), "---\ngroup: Security\n---\nS1").unwrap();
-        std::fs::write(phases_dir.join("p-perf.md"), "---\ngroup: Performance\n---\nP").unwrap();
+        std::fs::write(
+            phases_dir.join("p-perf.md"),
+            "---\ngroup: Performance\n---\nP",
+        )
+        .unwrap();
         std::fs::write(phases_dir.join("u-default.md"), "Ungrouped default body").unwrap();
 
         let loaded = load_phases_from_dir(&root);

@@ -229,10 +229,7 @@ fn global_cache() -> &'static Mutex<MermaidRenderCache> {
 }
 
 fn get_cached_diagram(key: &(String, DiagramTheme)) -> Option<CachedDiagram> {
-    global_cache()
-        .lock()
-        .ok()
-        .and_then(|cache| cache.get(key))
+    global_cache().lock().ok().and_then(|cache| cache.get(key))
 }
 
 fn insert_cached_diagram(key: (String, DiagramTheme), value: CachedDiagram) {
@@ -420,9 +417,12 @@ impl Render for MermaidBlockView {
                             .text_xs()
                             .text_color(amber)
                             .child(Icon::new(LucideIcon::TriangleAlert).xsmall())
-                            .child(div().flex_1().min_w_0().child(format!(
-                                "Unable to render Mermaid diagram: {err}"
-                            ))),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(format!("Unable to render Mermaid diagram: {err}")),
+                            ),
                     )
                     .child(
                         TextView::markdown(self.fallback_id.clone(), fenced)
@@ -478,8 +478,8 @@ impl RenderOnce for MarkdownView {
             let seg_id: SharedString = format!("{:?}-seg-{idx}", self.id).into();
             match segment {
                 MarkdownSegment::Markdown(md) => {
-                    container = container
-                        .child(TextView::markdown(seg_id, md).selectable(self.selectable));
+                    container =
+                        container.child(TextView::markdown(seg_id, md).selectable(self.selectable));
                 }
                 MarkdownSegment::Mermaid(code) => {
                     let fallback_id: SharedString =
@@ -633,10 +633,14 @@ Done.";
         let src = "flowchart LR\n    A --> B";
 
         let light = render_into_cache(&mut cache, src, DiagramTheme::Light);
-        assert!(matches!(light, CachedDiagram::Ready { width, height, .. } if width > 0.0 && height > 0.0));
+        assert!(
+            matches!(light, CachedDiagram::Ready { width, height, .. } if width > 0.0 && height > 0.0)
+        );
 
         let dark = render_into_cache(&mut cache, src, DiagramTheme::Dark);
-        assert!(matches!(dark, CachedDiagram::Ready { width, height, .. } if width > 0.0 && height > 0.0));
+        assert!(
+            matches!(dark, CachedDiagram::Ready { width, height, .. } if width > 0.0 && height > 0.0)
+        );
 
         assert_eq!(cache.map.len(), 2);
 
@@ -644,9 +648,21 @@ Done.";
         let other = "flowchart TD\n    C --> D";
         let _ = render_into_cache(&mut cache, other, DiagramTheme::Light);
         assert_eq!(cache.map.len(), 2);
-        assert!(cache.get(&(normalize_mermaid_source(src), DiagramTheme::Light)).is_none());
-        assert!(cache.get(&(normalize_mermaid_source(src), DiagramTheme::Dark)).is_some());
-        assert!(cache.get(&(normalize_mermaid_source(other), DiagramTheme::Light)).is_some());
+        assert!(
+            cache
+                .get(&(normalize_mermaid_source(src), DiagramTheme::Light))
+                .is_none()
+        );
+        assert!(
+            cache
+                .get(&(normalize_mermaid_source(src), DiagramTheme::Dark))
+                .is_some()
+        );
+        assert!(
+            cache
+                .get(&(normalize_mermaid_source(other), DiagramTheme::Light))
+                .is_some()
+        );
     }
 
     #[test]

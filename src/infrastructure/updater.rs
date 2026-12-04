@@ -143,8 +143,7 @@ pub fn current_platform_key() -> Option<&'static str> {
 pub fn parse_semver(raw: &str) -> anyhow::Result<semver::Version> {
     let trimmed = raw.trim();
     let stripped = trimmed.strip_prefix('v').unwrap_or(trimmed);
-    semver::Version::parse(stripped)
-        .with_context(|| format!("invalid SemVer version '{raw}'"))
+    semver::Version::parse(stripped).with_context(|| format!("invalid SemVer version '{raw}'"))
 }
 
 #[cfg(test)]
@@ -335,7 +334,10 @@ impl UpdaterService {
         matches!(self.mode, UpdaterMode::FullAutoUpdate)
     }
 
-    pub fn validate_config(&self, _settings: &UpdateSettings) -> Result<ConfigValidationSummary, String> {
+    pub fn validate_config(
+        &self,
+        _settings: &UpdateSettings,
+    ) -> Result<ConfigValidationSummary, String> {
         let parsed_ver =
             parse_semver(APP_VERSION).map_err(|e| format!("invalid APP_VERSION: {e}"))?;
         let parsed_url = validate_url(&self.manifest_url, self.allow_local_http)
@@ -404,8 +406,7 @@ impl UpdaterService {
             return Ok(CheckResult::UpToDate);
         }
 
-        let release_url = validate_url(&manifest.release_url, self.allow_local_http)?
-            .to_string();
+        let release_url = validate_url(&manifest.release_url, self.allow_local_http)?.to_string();
 
         let asset = current_platform_key()
             .and_then(|key| manifest.platforms.get(key))
@@ -517,7 +518,9 @@ impl UpdaterService {
                     last_emit_bytes = downloaded_bytes;
                 }
             }
-            file.flush().await.context("failed to flush installer file")?;
+            file.flush()
+                .await
+                .context("failed to flush installer file")?;
             Ok(())
         }
         .await;
@@ -613,10 +616,7 @@ impl UpdaterService {
                 .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
                 .spawn()
                 .with_context(|| {
-                    format!(
-                        "failed to launch installer {}",
-                        installer_path.display()
-                    )
+                    format!("failed to launch installer {}", installer_path.display())
                 })?;
 
             Ok(())

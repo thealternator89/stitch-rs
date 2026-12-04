@@ -12,10 +12,7 @@ fn is_valid_prerelease_ident(s: &str) -> bool {
     if s.is_empty() {
         return false;
     }
-    if !s
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    {
+    if !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         return false;
     }
     if s.bytes().all(|b| b.is_ascii_digit()) && s.len() > 1 && s.starts_with('0') {
@@ -25,9 +22,7 @@ fn is_valid_prerelease_ident(s: &str) -> bool {
 }
 
 fn is_valid_build_ident(s: &str) -> bool {
-    !s.is_empty()
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 fn validate_strict_semver(raw: &str) -> Result<String, String> {
@@ -77,12 +72,13 @@ fn main() {
     println!("cargo:rerun-if-env-changed=STITCH_APP_VERSION");
     println!("cargo:rerun-if-env-changed=STITCH_GITHUB_CLIENT_ID");
 
-    let pkg_version = std::env::var("CARGO_PKG_VERSION")
-        .expect("CARGO_PKG_VERSION must be set by Cargo");
+    let pkg_version =
+        std::env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION must be set by Cargo");
 
     let resolved = match std::env::var("STITCH_APP_VERSION") {
-        Ok(val) if !val.trim().is_empty() => validate_strict_semver(&val)
-            .unwrap_or_else(|err| panic!("{err}")),
+        Ok(val) if !val.trim().is_empty() => {
+            validate_strict_semver(&val).unwrap_or_else(|err| panic!("{err}"))
+        }
         _ => validate_strict_semver(&pkg_version)
             .unwrap_or_else(|err| panic!("invalid CARGO_PKG_VERSION: {err}")),
     };

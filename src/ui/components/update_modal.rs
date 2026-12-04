@@ -1,9 +1,9 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex,
 };
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::{
     App, Entity, FontWeight, ParentElement as _, Styled as _, Window, div, hsla,
     prelude::FluentBuilder as _, px, relative,

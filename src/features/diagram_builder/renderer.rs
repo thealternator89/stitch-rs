@@ -15,11 +15,7 @@ pub enum DiagramTheme {
 
 impl DiagramTheme {
     pub fn from_dark(is_dark: bool) -> Self {
-        if is_dark {
-            Self::Dark
-        } else {
-            Self::Light
-        }
+        if is_dark { Self::Dark } else { Self::Light }
     }
 
     pub fn is_dark(self) -> bool {
@@ -59,8 +55,11 @@ pub struct RenderedDiagram {
 }
 
 fn has_font_family(db: &usvg::fontdb::Database, name: &str) -> bool {
-    db.faces()
-        .any(|face| face.families.iter().any(|(fam, _)| fam.eq_ignore_ascii_case(name)))
+    db.faces().any(|face| {
+        face.families
+            .iter()
+            .any(|(fam, _)| fam.eq_ignore_ascii_case(name))
+    })
 }
 
 fn font_db() -> &'static Arc<usvg::fontdb::Database> {
@@ -126,8 +125,8 @@ fn rasterize_svg_to_png(
         ..Default::default()
     };
 
-    let tree =
-        usvg::Tree::from_str(svg, &options).map_err(|e| format!("Failed to parse rendered SVG: {e}"))?;
+    let tree = usvg::Tree::from_str(svg, &options)
+        .map_err(|e| format!("Failed to parse rendered SVG: {e}"))?;
 
     let size = tree.size();
     let logical_w = if size.width().is_finite() && size.width() > 0.0 {

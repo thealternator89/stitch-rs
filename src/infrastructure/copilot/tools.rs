@@ -64,7 +64,9 @@ impl ToolHandler for ReportIntentHandler {
 /// Creates the `report_intent` custom tool used by Copilot agents to stream live progress.
 pub fn create_report_intent_tool() -> Tool {
     Tool::new("report_intent")
-        .with_description("Report the current intent, status, or progress of the agent to the user.")
+        .with_description(
+            "Report the current intent, status, or progress of the agent to the user.",
+        )
         .with_parameters(serde_json::json!({
             "type": "object",
             "properties": {
@@ -134,7 +136,10 @@ impl RequestDocumentationHandler {
                     }
                 }
                 self.emit_status(format!("Agent viewed document: {}", page.title));
-                format!("Title: {}\nID: {}\nContent:\n{}", page.title, page.id, page.body)
+                format!(
+                    "Title: {}\nID: {}\nContent:\n{}",
+                    page.title, page.id, page.body
+                )
             }
             Err(err) => {
                 let err_msg = format!("Failed to fetch document: {err}");
@@ -193,10 +198,11 @@ pub fn filter_existing_comment_threads(
     end_line: Option<usize>,
     keywords: Option<&str>,
 ) -> Vec<ExistingPrCommentThread> {
-    let target_file = file
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|f| f.replace('\\', "/").trim_start_matches('/').to_ascii_lowercase());
+    let target_file = file.map(str::trim).filter(|s| !s.is_empty()).map(|f| {
+        f.replace('\\', "/")
+            .trim_start_matches('/')
+            .to_ascii_lowercase()
+    });
     let query_terms: Vec<String> = keywords
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -292,10 +298,7 @@ pub fn format_existing_comment_threads(results: &[ExistingPrCommentThread]) -> S
         .iter()
         .map(|t| {
             let location_str = if t.comment_type == ReviewCommentType::Line {
-                let mut loc = format!(
-                    "Line Comment on {}",
-                    t.file.as_deref().unwrap_or("unknown")
-                );
+                let mut loc = format!("Line Comment on {}", t.file.as_deref().unwrap_or("unknown"));
                 if let Some(start) = t.line_range.as_ref().and_then(|lr| lr.start_line) {
                     loc.push_str(&format!(":{start}"));
                     if let Some(end) = t
@@ -667,7 +670,10 @@ mod tests {
         let rem1 = parse_resilient_jsonl(chunk1, |line| lines.push(line.to_string()));
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], "{\"a\":1}");
-        assert_eq!(lines[1], "{\"b\":{\"nested\":true},\"text\":\"hi } there\"}");
+        assert_eq!(
+            lines[1],
+            "{\"b\":{\"nested\":true},\"text\":\"hi } there\"}"
+        );
         assert_eq!(rem1, "{\"partial\":");
 
         let chunk2 = format!("{rem1}\"done\"}} trailing noise");
@@ -700,7 +706,9 @@ mod tests {
         assert_eq!(
             format_tool_start(
                 "bash",
-                Some(&serde_json::json!({ "command": "FOO=1 git status && rg \"a | b\" src | head -n 5" }))
+                Some(
+                    &serde_json::json!({ "command": "FOO=1 git status && rg \"a | b\" src | head -n 5" })
+                )
             ),
             "bash (git, rg, head)"
         );
@@ -725,8 +733,8 @@ mod tests {
 
     #[tokio::test]
     async fn request_documentation_handler_fetches_deduplicates_and_handles_errors() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use crate::types::DocPageData;
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
         struct StubDocProvider {
             calls: AtomicUsize,
@@ -915,11 +923,11 @@ mod tests {
 
     #[tokio::test]
     async fn view_existing_comments_handler_caches_provider_fetch_and_handles_errors() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use crate::types::{
             ExistingPrThreadComment, ParsedPrUrl, ParsedRemoteUrl, PostPrCommentRequest,
             PrMetadata, PrSearchType,
         };
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
         struct StubCodeProvider {
             calls: AtomicUsize,

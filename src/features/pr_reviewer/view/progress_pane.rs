@@ -223,17 +223,16 @@ impl PrReviewerView {
                                                             .text_color(color)
                                                             .child(Icon::new(icon).xsmall())
                                                             .child(
-                                                                h_flex()
-                                                                    .flex_1()
-                                                                    .min_w_0()
-                                                                    .child(render_truncated_path(
+                                                                h_flex().flex_1().min_w_0().child(
+                                                                    render_truncated_path(
                                                                         ("pr-diff-file-path", i),
                                                                         &file.path,
                                                                         None,
                                                                         theme.foreground,
                                                                         false,
                                                                         theme,
-                                                                    )),
+                                                                    ),
+                                                                ),
                                                             ),
                                                     )
                                                     .child(
@@ -283,150 +282,152 @@ fn render_phase_progress_list(phase_progress: &[PhaseProgress], theme: &Theme) -
     let green = hsla(152.0 / 360.0, 0.76, 0.40, 1.0);
     let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
 
-    v_flex().gap_2().children(phase_progress.iter().map(|phase| {
-        let is_running = phase.status == PhaseRunStatus::Running;
-        let is_completed = phase.status == PhaseRunStatus::Completed;
-        let is_skipped = phase.status == PhaseRunStatus::Skipped;
+    v_flex()
+        .gap_2()
+        .children(phase_progress.iter().map(|phase| {
+            let is_running = phase.status == PhaseRunStatus::Running;
+            let is_completed = phase.status == PhaseRunStatus::Completed;
+            let is_skipped = phase.status == PhaseRunStatus::Skipped;
 
-        let status_icon = match phase.status {
-            PhaseRunStatus::Pending => Icon::new(LucideIcon::Clock)
-                .small()
-                .text_color(theme.muted_foreground)
-                .into_any_element(),
-            PhaseRunStatus::Running => Spinner::new()
-                .small()
-                .color(theme.primary)
-                .into_any_element(),
-            PhaseRunStatus::Completed => Icon::new(LucideIcon::CircleCheck)
-                .small()
-                .text_color(green)
-                .into_any_element(),
-            PhaseRunStatus::Skipped => Icon::new(LucideIcon::SkipForward)
-                .small()
-                .text_color(amber)
-                .into_any_element(),
-        };
+            let status_icon = match phase.status {
+                PhaseRunStatus::Pending => Icon::new(LucideIcon::Clock)
+                    .small()
+                    .text_color(theme.muted_foreground)
+                    .into_any_element(),
+                PhaseRunStatus::Running => Spinner::new()
+                    .small()
+                    .color(theme.primary)
+                    .into_any_element(),
+                PhaseRunStatus::Completed => Icon::new(LucideIcon::CircleCheck)
+                    .small()
+                    .text_color(green)
+                    .into_any_element(),
+                PhaseRunStatus::Skipped => Icon::new(LucideIcon::SkipForward)
+                    .small()
+                    .text_color(amber)
+                    .into_any_element(),
+            };
 
-        let is_checkout_phase = phase.id == CHECKOUT_PHASE_ID;
-        let is_critic_phase = phase.id == CRITIC_PHASE_ID;
-        let is_critic_pending = is_critic_phase && phase.status == PhaseRunStatus::Pending;
-        let (badge_text, badge_color) = match phase.status {
-            PhaseRunStatus::Pending => (
-                if is_critic_pending {
-                    "Queued".to_string()
-                } else {
-                    "Pending".to_string()
-                },
-                theme.muted_foreground,
-            ),
-            PhaseRunStatus::Running => ("Running".to_string(), theme.primary),
-            PhaseRunStatus::Completed => (
-                if is_checkout_phase {
-                    "Ready".to_string()
-                } else if is_critic_phase {
-                    "Done".to_string()
-                } else {
-                    format!(
-                        "Done ({} draft comment{})",
-                        phase.comment_count,
-                        if phase.comment_count == 1 { "" } else { "s" }
-                    )
-                },
-                green,
-            ),
-            PhaseRunStatus::Skipped => ("Skipped".to_string(), amber),
-        };
+            let is_checkout_phase = phase.id == CHECKOUT_PHASE_ID;
+            let is_critic_phase = phase.id == CRITIC_PHASE_ID;
+            let is_critic_pending = is_critic_phase && phase.status == PhaseRunStatus::Pending;
+            let (badge_text, badge_color) = match phase.status {
+                PhaseRunStatus::Pending => (
+                    if is_critic_pending {
+                        "Queued".to_string()
+                    } else {
+                        "Pending".to_string()
+                    },
+                    theme.muted_foreground,
+                ),
+                PhaseRunStatus::Running => ("Running".to_string(), theme.primary),
+                PhaseRunStatus::Completed => (
+                    if is_checkout_phase {
+                        "Ready".to_string()
+                    } else if is_critic_phase {
+                        "Done".to_string()
+                    } else {
+                        format!(
+                            "Done ({} draft comment{})",
+                            phase.comment_count,
+                            if phase.comment_count == 1 { "" } else { "s" }
+                        )
+                    },
+                    green,
+                ),
+                PhaseRunStatus::Skipped => ("Skipped".to_string(), amber),
+            };
 
-        let subtitle = if is_running {
-            Some(phase.status_text.clone().unwrap_or_else(|| {
-                if is_checkout_phase {
-                    "Preparing repository...".to_string()
-                } else {
-                    "Analyzing diffs...".to_string()
-                }
-            }))
-        } else if (is_checkout_phase && is_completed) || is_critic_pending {
-            phase.status_text.clone()
-        } else if is_skipped {
-            phase.reason.clone()
-        } else {
-            None
-        };
-
-        v_flex()
-            .p_3()
-            .gap_1p5()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(if is_running {
-                theme.primary.opacity(0.45)
+            let subtitle = if is_running {
+                Some(phase.status_text.clone().unwrap_or_else(|| {
+                    if is_checkout_phase {
+                        "Preparing repository...".to_string()
+                    } else {
+                        "Analyzing diffs...".to_string()
+                    }
+                }))
+            } else if (is_checkout_phase && is_completed) || is_critic_pending {
+                phase.status_text.clone()
+            } else if is_skipped {
+                phase.reason.clone()
             } else {
-                theme.border
-            })
-            .bg(if is_running {
-                theme.primary.opacity(0.08)
-            } else {
-                theme.background
-            })
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
-                            .child(status_icon)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(if is_completed || is_skipped {
-                                        theme.muted_foreground
-                                    } else {
-                                        theme.foreground
-                                    })
-                                    .truncate()
-                                    .child(phase.title.clone()),
-                            ),
-                    )
-                    .child(
+                None
+            };
+
+            v_flex()
+                .p_3()
+                .gap_1p5()
+                .rounded(theme.radius)
+                .border_1()
+                .border_color(if is_running {
+                    theme.primary.opacity(0.45)
+                } else {
+                    theme.border
+                })
+                .bg(if is_running {
+                    theme.primary.opacity(0.08)
+                } else {
+                    theme.background
+                })
+                .child(
+                    h_flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .items_center()
+                                .gap_2()
+                                .child(status_icon)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(if is_completed || is_skipped {
+                                            theme.muted_foreground
+                                        } else {
+                                            theme.foreground
+                                        })
+                                        .truncate()
+                                        .child(phase.title.clone()),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(badge_color.opacity(0.35))
+                                .bg(badge_color.opacity(0.1))
+                                .font_family(theme.mono_font_family.clone())
+                                .text_xs()
+                                .text_color(badge_color)
+                                .child(badge_text),
+                        ),
+                )
+                .when(!phase.group.trim().is_empty(), |col| {
+                    col.child(
                         div()
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded(theme.radius)
-                            .border_1()
-                            .border_color(badge_color.opacity(0.35))
-                            .bg(badge_color.opacity(0.1))
-                            .font_family(theme.mono_font_family.clone())
+                            .pl_5()
                             .text_xs()
-                            .text_color(badge_color)
-                            .child(badge_text),
-                    ),
-            )
-            .when(!phase.group.trim().is_empty(), |col| {
-                col.child(
-                    div()
-                        .pl_5()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(phase.group.clone()),
-                )
-            })
-            .when_some(subtitle, |col, sub| {
-                col.child(
-                    div()
-                        .pl_5()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .truncate()
-                        .child(sub),
-                )
-            })
-    }))
+                            .text_color(theme.muted_foreground)
+                            .child(phase.group.clone()),
+                    )
+                })
+                .when_some(subtitle, |col, sub| {
+                    col.child(
+                        div()
+                            .pl_5()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .truncate()
+                            .child(sub),
+                    )
+                })
+        }))
 }

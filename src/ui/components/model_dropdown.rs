@@ -1,6 +1,4 @@
-use gpui_kit::component::select::{
-    SearchableVec, Select, SelectEvent, SelectItem, SelectState,
-};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _, h_flex};
 use gpui_kit::{
@@ -224,7 +222,8 @@ impl ModelDropdown {
 
 impl Render for ModelDropdown {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_loading = self.app_state.read(cx).models_loading && self.last_known_models.is_empty();
+        let is_loading =
+            self.app_state.read(cx).models_loading && self.last_known_models.is_empty();
 
         h_flex()
             .w_full()

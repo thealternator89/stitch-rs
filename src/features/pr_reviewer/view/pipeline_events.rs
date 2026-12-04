@@ -86,13 +86,7 @@ impl PrReviewerView {
                 None
             }
             ReviewPipelineEvent::Critic(critic_ev) => {
-                self.handle_critic_stream_event(
-                    critic_ev,
-                    pr_id_for_status,
-                    app_state,
-                    window,
-                    cx,
-                );
+                self.handle_critic_stream_event(critic_ev, pr_id_for_status, app_state, window, cx);
                 None
             }
         }
@@ -188,7 +182,8 @@ impl PrReviewerView {
                 None
             }
             CheckoutError::Cancelled => {
-                self.status_notice = Some("Review cancelled during repository checkout.".to_string());
+                self.status_notice =
+                    Some("Review cancelled during repository checkout.".to_string());
                 None
             }
         }
@@ -267,9 +262,7 @@ impl PrReviewerView {
                 if self.comments.is_empty() && !comments.is_empty() {
                     self.comments = comments;
                 }
-                if cleaned_up
-                    && let Some(ref mut session) = self.active_session
-                {
+                if cleaned_up && let Some(ref mut session) = self.active_session {
                     session.checkout_cleaned_up = true;
                 }
                 if !run_critic {
@@ -317,9 +310,7 @@ impl PrReviewerView {
                     p.status = PhaseRunStatus::Skipped;
                     p.reason = Some("Review cancelled".to_string());
                 }
-                if cleaned_up
-                    && let Some(ref mut session) = self.active_session
-                {
+                if cleaned_up && let Some(ref mut session) = self.active_session {
                     session.checkout_cleaned_up = true;
                 }
                 app_state.update(cx, |state, cx| {
@@ -345,9 +336,7 @@ impl PrReviewerView {
                     p.status = PhaseRunStatus::Skipped;
                     p.reason = Some("Review phase failed".to_string());
                 }
-                if cleaned_up
-                    && let Some(ref mut session) = self.active_session
-                {
+                if cleaned_up && let Some(ref mut session) = self.active_session {
                     session.checkout_cleaned_up = true;
                 }
                 app_state.update(cx, |state, cx| {
@@ -389,7 +378,9 @@ impl PrReviewerView {
                         .saturating_add(usage.cache_read_tokens);
                     prev.cost += usage.cost;
                     if let Some(critic_phases) = usage.phases {
-                        prev.phases.get_or_insert_with(Vec::new).extend(critic_phases);
+                        prev.phases
+                            .get_or_insert_with(Vec::new)
+                            .extend(critic_phases);
                     }
                 } else {
                     self.last_usage = Some(usage);
@@ -417,9 +408,7 @@ impl PrReviewerView {
                     p.comment_count = active_count;
                     p.status_text = Some("Critic phase complete.".to_string());
                 }
-                if cleaned_up
-                    && let Some(ref mut session) = self.active_session
-                {
+                if cleaned_up && let Some(ref mut session) = self.active_session {
                     session.checkout_cleaned_up = true;
                 }
                 let ai_output = format!("{active_count} comment(s)");
@@ -460,9 +449,7 @@ impl PrReviewerView {
                     p.status = PhaseRunStatus::Skipped;
                     p.reason = Some("Critic cancelled".to_string());
                 }
-                if cleaned_up
-                    && let Some(ref mut session) = self.active_session
-                {
+                if cleaned_up && let Some(ref mut session) = self.active_session {
                     session.checkout_cleaned_up = true;
                 }
                 app_state.update(cx, |state, cx| {
@@ -489,9 +476,7 @@ impl PrReviewerView {
                     p.status = PhaseRunStatus::Skipped;
                     p.reason = Some(format!("Critic failed: {message}"));
                 }
-                if cleaned_up
-                    && let Some(ref mut session) = self.active_session
-                {
+                if cleaned_up && let Some(ref mut session) = self.active_session {
                     session.checkout_cleaned_up = true;
                 }
                 let raw_count = self.comments.len();

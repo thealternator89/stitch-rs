@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::{Context, ParentElement as _, Styled as _, Window, div, hsla, px};
 
 use crate::infrastructure::runtime::spawn_tokio;
@@ -54,7 +56,13 @@ impl SettingsView {
         if count == 0 {
             return;
         }
-        let Some(base_dir) = self.app_state.read(cx).settings.git_worktree_base_dir.clone() else {
+        let Some(base_dir) = self
+            .app_state
+            .read(cx)
+            .settings
+            .git_worktree_base_dir
+            .clone()
+        else {
             return;
         };
 
@@ -312,7 +320,11 @@ impl SettingsView {
         );
     }
 
-    pub(super) fn clear_solution_design_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn clear_solution_design_dir(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.last_synced_solution_design_dir = None;
         self.solution_design_dir_input.update(cx, |input, cx| {
             input.set_value("", window, cx);

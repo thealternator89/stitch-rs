@@ -59,10 +59,7 @@ impl PrReviewerView {
     pub(super) fn open_phases_folder(&mut self, cx: &mut Context<Self>) {
         let phases_dir = pr_reviewer_root_dir().join("phases");
         if let Err(err) = open_directory_in_os(&phases_dir) {
-            self.checkout_error = Some(format!(
-                "Failed to open {}: {err}",
-                phases_dir.display()
-            ));
+            self.checkout_error = Some(format!("Failed to open {}: {err}", phases_dir.display()));
             cx.notify();
         }
     }
@@ -130,11 +127,7 @@ impl PrReviewerView {
             .detach();
     }
 
-    pub(super) fn handle_manual_pr_submit(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn handle_manual_pr_submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let raw_input = self.manual_pr_input.read(cx).value().trim().to_string();
         if raw_input.is_empty() || self.is_loading_prs {
             return;
@@ -210,9 +203,7 @@ impl PrReviewerView {
         };
 
         let chosen = match remembered {
-            Some(name)
-                if name == "None" || self.personas.iter().any(|p| p.name == *name) =>
-            {
+            Some(name) if name == "None" || self.personas.iter().any(|p| p.name == *name) => {
                 name.clone()
             }
             _ => "None".to_string(),
@@ -255,8 +246,8 @@ impl PrReviewerView {
         let needs_details = fetch_full_details
             || pr.source_branch.trim().is_empty()
             || pr.target_branch.trim().is_empty();
-        let has_pr_lookup = !pr.id.trim().is_empty()
-            || pr.url.as_deref().is_some_and(|u| !u.trim().is_empty());
+        let has_pr_lookup =
+            !pr.id.trim().is_empty() || pr.url.as_deref().is_some_and(|u| !u.trim().is_empty());
         let initial_author_key = pr_author_key(&pr);
 
         let (remembered_path, settings) = {
@@ -421,8 +412,7 @@ impl PrReviewerView {
 
         cx.spawn(async move |_, cx| {
             let res =
-                spawn_tokio(async move { pr_service.cleanup_checkout(&repo_path).await })
-                    .await;
+                spawn_tokio(async move { pr_service.cleanup_checkout(&repo_path).await }).await;
 
             view.update(cx, |this, cx| {
                 if this.review_gen != run_gen {
@@ -492,7 +482,12 @@ impl PrReviewerView {
     }
 
     pub(super) fn filtered_prs(&self, cx: &App) -> Vec<PrMetadata> {
-        let q = self.search_input.read(cx).value().trim().to_ascii_lowercase();
+        let q = self
+            .search_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_ascii_lowercase();
         if q.is_empty() {
             return self.pr_list.clone();
         }

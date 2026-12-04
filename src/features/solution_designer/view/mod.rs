@@ -27,8 +27,8 @@ use crate::features::solution_designer::storage::LoadedProject;
 use crate::infrastructure::copilot::CopilotService;
 use crate::types::{AppSettings, CopilotUsage};
 use crate::ui::components::{
-    CopyFeedbackState, ModelDropdown, ModelDropdownEvent, ModelDropdownMode,
-    new_chat_input_state, normalize_default_model, render_tool_header, render_tool_reset_button,
+    CopyFeedbackState, ModelDropdown, ModelDropdownEvent, ModelDropdownMode, new_chat_input_state,
+    normalize_default_model, render_tool_header, render_tool_reset_button,
     should_submit_chat_input,
 };
 
@@ -120,9 +120,8 @@ impl SolutionDesignerView {
         let initial_model = normalize_default_model(&initial_settings.copilot_model);
         let initial_base_dir = initial_settings.solution_design_base_dir.clone();
 
-        let project_name_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("e.g., Payments Ledger v2")
-        });
+        let project_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("e.g., Payments Ledger v2"));
         let initial_context_input = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder(
                 "Describe the problem, goals, constraints, target scale, and key stakeholders...",
@@ -142,7 +141,11 @@ impl SolutionDesignerView {
             )
         });
         let reply_input = cx.new(|cx| {
-            new_chat_input_state("Type your answer (or 'proceed') and press Enter...", window, cx)
+            new_chat_input_state(
+                "Type your answer (or 'proceed') and press Enter...",
+                window,
+                cx,
+            )
         });
         let refinement_input = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder(
@@ -329,15 +332,11 @@ impl Render for SolutionDesignerView {
         let reset_state = self.reset_state();
         let view_for_reset = cx.entity();
         let right_actions = (!reset_state.is_clean()).then(|| {
-            render_tool_reset_button(
-                "sd-header-reset",
-                reset_state,
-                move |window, cx| {
-                    view_for_reset.update(cx, |this, cx| {
-                        this.request_reset(window, cx);
-                    });
-                },
-            )
+            render_tool_reset_button("sd-header-reset", reset_state, move |window, cx| {
+                view_for_reset.update(cx, |this, cx| {
+                    this.request_reset(window, cx);
+                });
+            })
             .into_any_element()
         });
 
@@ -349,15 +348,9 @@ impl Render for SolutionDesignerView {
                 right_actions,
                 cx,
             ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(match self.screen {
-                        ViewScreen::Landing => self.render_landing_screen(cx),
-                        ViewScreen::Workspace => self.render_workspace_screen(cx),
-                    }),
-            )
+            .child(div().flex_1().min_h_0().w_full().child(match self.screen {
+                ViewScreen::Landing => self.render_landing_screen(cx),
+                ViewScreen::Workspace => self.render_workspace_screen(cx),
+            }))
     }
 }

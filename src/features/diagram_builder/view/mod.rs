@@ -26,8 +26,8 @@ use crate::infrastructure::runtime::runtime;
 use crate::types::{AppSettings, CopilotUsage};
 use crate::ui::components::{
     ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState, new_chat_input_state,
-    normalize_default_model, open_reset_confirm_modal, render_tool_header, render_tool_reset_button,
-    should_submit_chat_input,
+    normalize_default_model, open_reset_confirm_modal, render_tool_header,
+    render_tool_reset_button, should_submit_chat_input,
 };
 
 use state::{
@@ -112,12 +112,10 @@ impl DiagramBuilderView {
                 "Describe the architecture, sequence flow, state machine, or ER diagram you want to build...",
             )
         });
-        let project_dir_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("/path/to/local/project (optional)")
-        });
-        let change_input = cx.new(|cx| {
-            new_chat_input_state("Describe a change and press Enter...", window, cx)
-        });
+        let project_dir_input = cx
+            .new(|cx| InputState::new(window, cx).placeholder("/path/to/local/project (optional)"));
+        let change_input =
+            cx.new(|cx| new_chat_input_state("Describe a change and press Enter...", window, cx));
 
         let model_dropdown = cx.new(|cx| {
             ModelDropdown::new(
@@ -131,8 +129,7 @@ impl DiagramBuilderView {
         });
 
         let state_sub = cx.observe_in(&app_state, window, |this, app_state, window, cx| {
-            let default_model =
-                normalize_default_model(&app_state.read(cx).settings.copilot_model);
+            let default_model = normalize_default_model(&app_state.read(cx).settings.copilot_model);
             if !this.user_overrode_model && default_model != this.selected_model {
                 this.selected_model = default_model.clone();
                 this.model_dropdown.update(cx, |dd, cx| {
@@ -225,9 +222,7 @@ impl DiagramBuilderView {
         if self.is_generating {
             return ResetState::NeedsConfirmation { is_running: true };
         }
-        if self.screen == ViewScreen::Workspace
-            || !self.history.is_empty()
-            || !self.feed.is_empty()
+        if self.screen == ViewScreen::Workspace || !self.history.is_empty() || !self.feed.is_empty()
         {
             return ResetState::NeedsConfirmation { is_running: false };
         }
@@ -321,8 +316,7 @@ impl DiagramBuilderView {
         });
 
         self.user_overrode_diagram_theme = false;
-        self.diagram_theme =
-            DiagramTheme::from_dark(matches!(cx.theme().mode, UiThemeMode::Dark));
+        self.diagram_theme = DiagramTheme::from_dark(matches!(cx.theme().mode, UiThemeMode::Dark));
 
         self.set_task(None, cx);
         cx.notify();
@@ -335,16 +329,13 @@ impl Render for DiagramBuilderView {
         let reset_state = self.reset_state(cx);
         let view_for_reset = cx.entity();
 
-        let reset_btn = render_tool_reset_button(
-            "diagram-header-reset",
-            reset_state,
-            move |window, cx| {
+        let reset_btn =
+            render_tool_reset_button("diagram-header-reset", reset_state, move |window, cx| {
                 view_for_reset.update(cx, |this, cx| {
                     this.request_reset(window, cx);
                 });
-            },
-        )
-        .into_any_element();
+            })
+            .into_any_element();
 
         v_flex()
             .id("diagram-builder-root")
@@ -359,17 +350,19 @@ impl Render for DiagramBuilderView {
                 Some(reset_btn),
                 cx,
             ))
-            .child(div().flex_1().min_h_0().w_full().child(match self.screen {
-                ViewScreen::Start => self.render_start_screen(cx),
-                ViewScreen::Workspace => h_resizable("diagram-builder-split")
-                    .child(resizable_panel().child(self.render_diagram_panel(&theme, cx)))
-                    .child(
-                        resizable_panel()
-                            .size(px(360.))
-                            .size_range(px(280.)..px(540.))
-                            .child(self.render_chat_panel(&theme, cx)),
-                    )
-                    .into_any_element(),
-            }))
+            .child(
+                div().flex_1().min_h_0().w_full().child(match self.screen {
+                    ViewScreen::Start => self.render_start_screen(cx),
+                    ViewScreen::Workspace => h_resizable("diagram-builder-split")
+                        .child(resizable_panel().child(self.render_diagram_panel(&theme, cx)))
+                        .child(
+                            resizable_panel()
+                                .size(px(360.))
+                                .size_range(px(280.)..px(540.))
+                                .child(self.render_chat_panel(&theme, cx)),
+                        )
+                        .into_any_element(),
+                }),
+            )
     }
 }

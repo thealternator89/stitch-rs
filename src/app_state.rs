@@ -215,14 +215,12 @@ impl AppState {
                 },
                 _ => UpdateStatus::Idle,
             };
-            let usage_db = Arc::new(
-                UsageDatabase::new().unwrap_or_else(|err| {
-                    eprintln!(
-                        "Warning: failed to open history.db ({err}); falling back to in-memory SQLite."
-                    );
-                    UsageDatabase::open(":memory:").expect("open in-memory SQLite fallback")
-                }),
-            );
+            let usage_db = Arc::new(UsageDatabase::new().unwrap_or_else(|err| {
+                eprintln!(
+                    "Warning: failed to open history.db ({err}); falling back to in-memory SQLite."
+                );
+                UsageDatabase::open(":memory:").expect("open in-memory SQLite fallback")
+            }));
 
             // Check & update version status on startup
             let current_version = APP_VERSION.to_string();
@@ -273,12 +271,10 @@ impl AppState {
                     cx,
                 )
             });
-            let story_writer = cx.new(|cx| {
-                StoryWriterView::new(app_state_handle.clone(), &settings, window, cx)
-            });
-            let test_case_writer = cx.new(|cx| {
-                TestCaseWriterView::new(app_state_handle.clone(), &settings, window, cx)
-            });
+            let story_writer =
+                cx.new(|cx| StoryWriterView::new(app_state_handle.clone(), &settings, window, cx));
+            let test_case_writer = cx
+                .new(|cx| TestCaseWriterView::new(app_state_handle.clone(), &settings, window, cx));
             let story_elaborator = cx.new(|cx| {
                 StoryElaboratorView::new(
                     app_state_handle.clone(),
@@ -308,8 +304,7 @@ impl AppState {
                     cx,
                 )
             });
-            let usage_history =
-                cx.new(|cx| UsageHistoryView::new(usage_db.clone(), window, cx));
+            let usage_history = cx.new(|cx| UsageHistoryView::new(usage_db.clone(), window, cx));
             let settings_view = cx.new(|cx| {
                 SettingsView::new(app_state_handle, &settings, git_service.clone(), window, cx)
             });
@@ -593,7 +588,9 @@ impl AppState {
 
     pub fn increment_story_push_for_session(&mut self, session_id: i64, cx: &mut App) {
         if let Err(err) = self.usage_db.increment_pushed_story_count(session_id) {
-            eprintln!("Warning: failed to increment pushed story count on session {session_id}: {err}");
+            eprintln!(
+                "Warning: failed to increment pushed story count on session {session_id}: {err}"
+            );
         }
         self.usage_history.update(cx, |view, cx| {
             view.refresh_from_db(cx);
@@ -602,7 +599,9 @@ impl AppState {
 
     pub fn increment_pr_comment_push_for_session(&mut self, session_id: i64, cx: &mut App) {
         if let Err(err) = self.usage_db.increment_pushed_comment_count(session_id) {
-            eprintln!("Warning: failed to increment pushed PR comment count on session {session_id}: {err}");
+            eprintln!(
+                "Warning: failed to increment pushed PR comment count on session {session_id}: {err}"
+            );
         }
         self.usage_history.update(cx, |view, cx| {
             view.refresh_from_db(cx);
@@ -828,11 +827,7 @@ pub fn refresh_copilot_status(
 
 /// Starts GitHub's secretless OAuth Device Flow, opens the browser, polls for authorization,
 /// persists the token to OS Keychain, and re-runs `refresh_copilot_status`.
-pub fn start_github_device_login(
-    app_state: Entity<AppState>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+pub fn start_github_device_login(app_state: Entity<AppState>, window: &mut Window, cx: &mut App) {
     let Some(client_id) = resolve_github_client_id() else {
         app_state.update(cx, |state, cx| {
             state.github_login_state = GitHubLoginState::Failed(
@@ -1014,12 +1009,7 @@ pub fn check_for_updates(
     let (service, auto_download, skipped_version, should_skip_check) =
         app_state.update(cx, |state, cx| {
             if state.updater_service.is_disabled() {
-                return (
-                    state.updater_service.clone(),
-                    false,
-                    None,
-                    true,
-                );
+                return (state.updater_service.clone(), false, None, true);
             }
             let busy = matches!(
                 state.update_status,
@@ -1050,8 +1040,10 @@ pub fn check_for_updates(
     window
         .spawn(cx, async move |cx| {
             let service_for_check = service.clone();
-            let result = match spawn_tokio(async move { service_for_check.check_for_update().await })
-                .await
+            let result = match spawn_tokio(
+                async move { service_for_check.check_for_update().await },
+            )
+            .await
             {
                 Ok(res) => res,
                 Err(err) => Err(anyhow::anyhow!("update check task failed: {err}")),
@@ -1276,7 +1268,13 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            vec!["PLANNING", "ANALYSIS", "DESIGN", "DEVELOPMENT", "MAINTENANCE"]
+            vec![
+                "PLANNING",
+                "ANALYSIS",
+                "DESIGN",
+                "DEVELOPMENT",
+                "MAINTENANCE"
+            ]
         );
 
         assert_eq!(

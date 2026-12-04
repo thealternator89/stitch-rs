@@ -154,9 +154,10 @@ impl IssueTrackerProvider for GitHubClient {
 
         let mut results = Vec::new();
         if self.parse_ticket_id(clean).is_ok()
-            && let Ok(exact) = self.fetch_ticket(clean).await {
-                results.push(exact);
-            }
+            && let Ok(exact) = self.fetch_ticket(clean).await
+        {
+            results.push(exact);
+        }
 
         let q = build_search_query(&self.default_owner, clean, work_item_type);
         let mut url = Url::parse(GITHUB_API_BASE)?;
@@ -175,8 +176,7 @@ impl IssueTrackerProvider for GitHubClient {
             .await
             .map_err(|err| anyhow::anyhow!("Failed to search GitHub issues: {err}"))?;
 
-        let payload: GitHubSearchResponse =
-            ensure_success_json(response, "GitHub search").await?;
+        let payload: GitHubSearchResponse = ensure_success_json(response, "GitHub search").await?;
 
         for item in payload.items {
             let repo_name = extract_repo_name(&item.repository_url);
@@ -185,7 +185,10 @@ impl IssueTrackerProvider for GitHubClient {
             } else {
                 format!("{repo_name}/{}", item.number)
             };
-            if results.iter().any(|r| r.id.as_deref() == Some(composite_id.as_str())) {
+            if results
+                .iter()
+                .any(|r| r.id.as_deref() == Some(composite_id.as_str()))
+            {
                 continue;
             }
             results.push(TicketData {
@@ -226,10 +229,7 @@ impl IssueTrackerProvider for GitHubClient {
             let mut segs = create_url
                 .path_segments_mut()
                 .map_err(|()| anyhow::anyhow!("Invalid GitHub API base URL"))?;
-            segs.push("repos")
-                .push(&owner)
-                .push(&repo)
-                .push("issues");
+            segs.push("repos").push(&owner).push(&repo).push("issues");
         }
 
         let headers = self.headers()?;
@@ -697,9 +697,9 @@ impl GitHubCodeReviewClient {
             return Ok((parsed.org, parsed.repo_name, parsed.pr_number));
         }
 
-        let pr_number: u64 = trimmed.parse().map_err(|_| {
-            anyhow::anyhow!("Invalid Pull Request URL or ID format: \"{trimmed}\"")
-        })?;
+        let pr_number: u64 = trimmed
+            .parse()
+            .map_err(|_| anyhow::anyhow!("Invalid Pull Request URL or ID format: \"{trimmed}\""))?;
 
         if let Some(remote) = remote_url.and_then(|u| self.parse_remote_url(u)) {
             return Ok((remote.org, remote.repo_name, pr_number));
@@ -849,7 +849,10 @@ impl CodeReviewProvider for GitHubCodeReviewClient {
 
         let base_q = format!("user:{} is:pr is:open", self.default_owner);
         let items: Vec<GitHubSearchItem> = match search_type {
-            PrSearchType::Created => self.run_pr_search(&format!("{base_q} author:{login}")).await?,
+            PrSearchType::Created => {
+                self.run_pr_search(&format!("{base_q} author:{login}"))
+                    .await?
+            }
             PrSearchType::Assigned => {
                 let q_rev = format!("{base_q} review-requested:{login}");
                 let q_ass = format!("{base_q} assignee:{login}");
@@ -949,12 +952,10 @@ impl CodeReviewProvider for GitHubCodeReviewClient {
             self.client.get(issue_url).headers(headers_iss).send()
         );
 
-        let rev_resp = rev_res.map_err(|err| {
-            anyhow::anyhow!("Failed to fetch GitHub PR review comments: {err}")
-        })?;
-        let iss_resp = iss_res.map_err(|err| {
-            anyhow::anyhow!("Failed to fetch GitHub PR issue comments: {err}")
-        })?;
+        let rev_resp = rev_res
+            .map_err(|err| anyhow::anyhow!("Failed to fetch GitHub PR review comments: {err}"))?;
+        let iss_resp = iss_res
+            .map_err(|err| anyhow::anyhow!("Failed to fetch GitHub PR issue comments: {err}"))?;
 
         let review_comments: Vec<GitHubPullReviewComment> =
             ensure_success_json(rev_resp, "GitHub PR review comments").await?;
@@ -1025,8 +1026,7 @@ impl CodeReviewProvider for GitHubCodeReviewClient {
                 .send()
                 .await
                 .map_err(|err| anyhow::anyhow!("Failed to fetch GitHub PR head SHA: {err}"))?;
-            let pr_details: GitHubPullRequest =
-                ensure_success_json(pr_resp, "GitHub PR").await?;
+            let pr_details: GitHubPullRequest = ensure_success_json(pr_resp, "GitHub PR").await?;
             let commit_id = pr_details
                 .head
                 .and_then(|h| h.sha)
@@ -1037,14 +1037,8 @@ impl CodeReviewProvider for GitHubCodeReviewClient {
                 })?;
 
             let payload = build_github_line_comment_payload(&body, &commit_id, file, line);
-            let url = build_github_api_url(&[
-                "repos",
-                &owner,
-                &repo_name,
-                "pulls",
-                &pr_str,
-                "comments",
-            ])?;
+            let url =
+                build_github_api_url(&["repos", &owner, &repo_name, "pulls", &pr_str, "comments"])?;
             self.client
                 .post(url)
                 .headers(self.headers()?)
@@ -1054,12 +1048,7 @@ impl CodeReviewProvider for GitHubCodeReviewClient {
                 .map_err(|err| anyhow::anyhow!("Failed to post GitHub PR line comment: {err}"))?
         } else {
             let url = build_github_api_url(&[
-                "repos",
-                &owner,
-                &repo_name,
-                "issues",
-                &pr_str,
-                "comments",
+                "repos", &owner, &repo_name, "issues", &pr_str, "comments",
             ])?;
             self.client
                 .post(url)
@@ -1183,7 +1172,11 @@ mod tests {
         assert_eq!(parsed.org, "octocat");
         assert_eq!(parsed.repo_name, "stitch-rs");
         assert_eq!(parsed.pr_number, 42);
-        assert!(client.parse_pr_url("https://dev.azure.com/foo/bar").is_none());
+        assert!(
+            client
+                .parse_pr_url("https://dev.azure.com/foo/bar")
+                .is_none()
+        );
 
         let remote_https = client
             .parse_remote_url("https://user@github.com/octocat/stitch-rs.git")
@@ -1279,6 +1272,9 @@ mod tests {
 
         assert_eq!(threads[1].id, 200);
         assert_eq!(threads[1].comment_type, ReviewCommentType::General);
-        assert_eq!(threads[1].comments[0].content, "Please add changelog entry.");
+        assert_eq!(
+            threads[1].comments[0].content,
+            "Please add changelog entry."
+        );
     }
 }

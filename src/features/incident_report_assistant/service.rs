@@ -345,8 +345,8 @@ async fn run_turn(
     let mut received_question = false;
     let mut received_report = false;
 
-    let stream_res = CopilotService::send_and_collect_stream(session, prompt, cancel_rx, |ev| {
-        match ev {
+    let stream_res =
+        CopilotService::send_and_collect_stream(session, prompt, cancel_rx, |ev| match ev {
             StreamEvent::Status(status) => {
                 let _ = tx.send(IncidentStreamEvent::Status(status));
             }
@@ -375,9 +375,8 @@ async fn run_turn(
                     }
                 }
             }
-        }
-    })
-    .await;
+        })
+        .await;
 
     match stream_res {
         Ok(turn_usage) => {

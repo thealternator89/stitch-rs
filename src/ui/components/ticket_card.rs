@@ -1,7 +1,9 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, Theme, h_flex, v_flex};
-use gpui_kit::{FontWeight, IntoElement, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _, px};
+use gpui_kit::{
+    FontWeight, IntoElement, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
+};
 
 use crate::infrastructure::providers::confluence::strip_html_for_preview;
 use crate::types::{AppSettings, TicketData};

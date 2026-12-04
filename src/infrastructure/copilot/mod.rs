@@ -123,10 +123,11 @@ impl TurnCancelSlot {
     /// Signals cancellation for the currently active turn, returning `true` if one was active.
     pub fn cancel_current(&self) -> bool {
         if let Ok(guard) = self.active.lock()
-            && let Some((_, tx)) = guard.as_ref() {
-                let _ = tx.send(true);
-                return true;
-            }
+            && let Some((_, tx)) = guard.as_ref()
+        {
+            let _ = tx.send(true);
+            return true;
+        }
         false
     }
 }
@@ -134,9 +135,10 @@ impl TurnCancelSlot {
 impl Drop for TurnCancelGuard {
     fn drop(&mut self) {
         if let Ok(mut guard) = self.slot.lock()
-            && guard.as_ref().is_some_and(|(id, _)| *id == self.turn_id) {
-                *guard = None;
-            }
+            && guard.as_ref().is_some_and(|(id, _)| *id == self.turn_id)
+        {
+            *guard = None;
+        }
     }
 }
 
@@ -184,12 +186,14 @@ impl CopilotService {
                 .ok()
                 .as_deref()
                 .and_then(resolve_packaged_runtime_near_exe)
-            {
-                options = options.with_program(CliProgram::Path(program));
-            }
+        {
+            options = options.with_program(CliProgram::Path(program));
+        }
 
         if let Some(tok) = token {
-            options = options.with_github_token(tok).with_use_logged_in_user(false);
+            options = options
+                .with_github_token(tok)
+                .with_use_logged_in_user(false);
         }
 
         options
@@ -201,11 +205,7 @@ impl CopilotService {
             let token_changed = guard
                 .as_ref()
                 .is_some_and(|existing| existing.token != token);
-            if token_changed {
-                guard.take()
-            } else {
-                None
-            }
+            if token_changed { guard.take() } else { None }
         };
 
         if let Some(old) = old_client {
@@ -214,9 +214,10 @@ impl CopilotService {
 
         let mut guard = self.client_slot.lock().await;
         if let Some(existing) = guard.as_ref()
-            && existing.token == token {
-                return Ok(existing.client.clone());
-            }
+            && existing.token == token
+        {
+            return Ok(existing.client.clone());
+        }
 
         let options = Self::build_client_options(token.as_deref());
         let client = Client::start(options).await.map_err(|err| {
@@ -299,7 +300,11 @@ impl CopilotService {
         match current {
             Some(ActiveAuth::GitHubOAuth(tok)) => {
                 if tok.needs_refresh(Utc::now()) && tok.can_refresh(Utc::now()) {
-                    match self.github_auth.refresh_stored_token(&tok.access_token).await {
+                    match self
+                        .github_auth
+                        .refresh_stored_token(&tok.access_token)
+                        .await
+                    {
                         Ok(new_tok) => {
                             *self.active_auth.lock().await =
                                 Some(ActiveAuth::GitHubOAuth(new_tok.clone()));
@@ -338,9 +343,10 @@ impl CopilotService {
         if !force_refresh {
             let cache = self.cached_models.lock().await;
             if let Some((cached_token, models)) = cache.as_ref()
-                && cached_token == &normalized_token {
-                    return Ok(models.clone());
-                }
+                && cached_token == &normalized_token
+            {
+                return Ok(models.clone());
+            }
         }
 
         let client = self.ensure_client(normalized_token.clone()).await?;
@@ -440,12 +446,11 @@ impl CopilotService {
             let _ = parse_resilient_jsonl(&buffer, |line| {
                 on_event(StreamEvent::JsonLine(line.to_string()));
             });
-        } else if !received_deltas
-            && let Some(msg) = &last_assistant_message {
-                let _ = parse_resilient_jsonl(msg, |line| {
-                    on_event(StreamEvent::JsonLine(line.to_string()));
-                });
-            }
+        } else if !received_deltas && let Some(msg) = &last_assistant_message {
+            let _ = parse_resilient_jsonl(msg, |line| {
+                on_event(StreamEvent::JsonLine(line.to_string()));
+            });
+        }
 
         Ok(usage)
     }
@@ -569,7 +574,9 @@ where
                         oauth_failure_note = Some(msg);
                     }
                     Err(RefreshError::Transient(msg)) => {
-                        eprintln!("Warning: GitHub OAuth retry refresh failed transiently ({msg}).");
+                        eprintln!(
+                            "Warning: GitHub OAuth retry refresh failed transiently ({msg})."
+                        );
                     }
                 }
             }
@@ -759,10 +766,11 @@ fn accumulate_usage(usage: &mut CopilotUsage, data: AssistantUsageData) {
             .unwrap_or(0),
     );
     if let Some(cost) = data.cost.filter(|c| c.is_finite() && *c >= 0.0)
-        && (cost > 0.0 || usage.multiplier.is_none()) {
-            usage.cost = cost;
-            usage.multiplier = Some(cost);
-        }
+        && (cost > 0.0 || usage.multiplier.is_none())
+    {
+        usage.cost = cost;
+        usage.multiplier = Some(cost);
+    }
     if !data.model.is_empty() {
         usage.model = Some(data.model);
     }
@@ -987,9 +995,9 @@ mod tests {
         let path = std::env::temp_dir()
             .join(format!("stitch-rs-copilot-auth-test-{nanos}"))
             .join("settings.json");
-        let store = Arc::new(crate::infrastructure::settings::SettingsStore::with_path_no_keychain(
-            path.clone(),
-        ));
+        let store = Arc::new(
+            crate::infrastructure::settings::SettingsStore::with_path_no_keychain(path.clone()),
+        );
         let auth = Arc::new(GitHubAuthService::new(store.clone()));
         let service = super::CopilotService::new(auth);
 
@@ -1223,7 +1231,13 @@ mod tests {
                     ..Default::default()
                 })
             },
-            |_| async { Err(crate::infrastructure::github_oauth::RefreshError::InvalidGrant("revoked".into())) },
+            |_| async {
+                Err(
+                    crate::infrastructure::github_oauth::RefreshError::InvalidGrant(
+                        "revoked".into(),
+                    ),
+                )
+            },
             || async {},
         )
         .await;

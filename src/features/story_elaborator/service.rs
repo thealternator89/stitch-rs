@@ -125,9 +125,10 @@ pub fn merge_usage(cumulative: &mut CopilotUsage, turn: &CopilotUsage) {
         .saturating_add(turn.cache_read_tokens);
     cumulative.cost += turn.cost;
     if let Some(multiplier) = turn.multiplier.filter(|m| m.is_finite() && *m >= 0.0)
-        && (multiplier > 0.0 || cumulative.multiplier.is_none()) {
-            cumulative.multiplier = Some(multiplier);
-        }
+        && (multiplier > 0.0 || cumulative.multiplier.is_none())
+    {
+        cumulative.multiplier = Some(multiplier);
+    }
     if let Some(model) = &turn.model {
         cumulative.model = Some(model.clone());
     }
@@ -334,9 +335,10 @@ impl StoryElaboratorService {
             let status_slot = Arc::clone(&current_tx_slot);
             let status_callback: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |status| {
                 if let Ok(guard) = status_slot.lock()
-                    && let Some(turn_tx) = guard.as_ref() {
-                        let _ = turn_tx.send(ElaborationStreamEvent::Status(status));
-                    }
+                    && let Some(turn_tx) = guard.as_ref()
+                {
+                    let _ = turn_tx.send(ElaborationStreamEvent::Status(status));
+                }
             });
 
             let (working_directory, available_tools) =
@@ -400,14 +402,9 @@ impl StoryElaboratorService {
                 return;
             }
             let _tx_guard = TurnTxGuard::install(current_tx_slot, &tx);
-            let terminal = run_elaboration_turn(
-                &session,
-                &prompt,
-                turn_cancel_rx,
-                &cumulative_usage,
-                &tx,
-            )
-            .await;
+            let terminal =
+                run_elaboration_turn(&session, &prompt, turn_cancel_rx, &cumulative_usage, &tx)
+                    .await;
             let _ = tx.send(terminal);
         });
 
@@ -645,8 +642,8 @@ async fn run_elaboration_turn(
     let mut received_question = false;
     let mut received_plan = false;
 
-    let stream_res = CopilotService::send_and_collect_stream(session, prompt, cancel_rx, |ev| {
-        match ev {
+    let stream_res =
+        CopilotService::send_and_collect_stream(session, prompt, cancel_rx, |ev| match ev {
             StreamEvent::Status(status) => {
                 let _ = tx.send(ElaborationStreamEvent::Status(status));
             }
@@ -673,9 +670,8 @@ async fn run_elaboration_turn(
                     }
                 }
             }
-        }
-    })
-    .await;
+        })
+        .await;
 
     match stream_res {
         Ok(turn_usage) => {

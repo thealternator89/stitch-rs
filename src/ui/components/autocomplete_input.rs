@@ -102,34 +102,37 @@ impl AutocompleteInput {
         let placeholder_str = placeholder.into();
         let input_state = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder_str));
 
-        let input_sub = cx.subscribe_in(&input_state, window, |this, _, event, window, cx| {
-            match event {
-                InputEvent::Change => this.handle_input_change(cx),
-                InputEvent::Focus => {
-                    let current = this.input_state.read(cx).value().trim().to_string();
-                    if !current.is_empty()
-                        && this.selected_display.as_deref() != Some(current.as_str())
-                    {
-                        this.is_open = true;
-                        cx.notify();
+        let input_sub =
+            cx.subscribe_in(
+                &input_state,
+                window,
+                |this, _, event, window, cx| match event {
+                    InputEvent::Change => this.handle_input_change(cx),
+                    InputEvent::Focus => {
+                        let current = this.input_state.read(cx).value().trim().to_string();
+                        if !current.is_empty()
+                            && this.selected_display.as_deref() != Some(current.as_str())
+                        {
+                            this.is_open = true;
+                            cx.notify();
+                        }
                     }
-                }
-                InputEvent::PressEnter { .. } => {
-                    let current = this.input_state.read(cx).value().trim().to_string();
-                    if this.is_open
-                        && !this.results.is_empty()
-                        && parse_direct_id(&current, this.direct_id_mode).is_none()
-                    {
-                        let first = this.results[0].clone();
-                        this.select_option(first, window, cx);
-                    } else if this.is_open {
-                        this.is_open = false;
-                        cx.notify();
+                    InputEvent::PressEnter { .. } => {
+                        let current = this.input_state.read(cx).value().trim().to_string();
+                        if this.is_open
+                            && !this.results.is_empty()
+                            && parse_direct_id(&current, this.direct_id_mode).is_none()
+                        {
+                            let first = this.results[0].clone();
+                            this.select_option(first, window, cx);
+                        } else if this.is_open {
+                            this.is_open = false;
+                            cx.notify();
+                        }
                     }
-                }
-                InputEvent::Blur => {}
-            }
-        });
+                    InputEvent::Blur => {}
+                },
+            );
 
         Self {
             id_prefix: id_prefix.into(),
@@ -237,7 +240,8 @@ impl AutocompleteInput {
 
     fn handle_input_change(&mut self, cx: &mut Context<Self>) {
         let trimmed = self.input_state.read(cx).value().trim().to_string();
-        if self.selected_display.as_deref() == Some(trimmed.as_str()) && self.selected_display.is_some()
+        if self.selected_display.as_deref() == Some(trimmed.as_str())
+            && self.selected_display.is_some()
         {
             return;
         }
@@ -342,20 +346,17 @@ impl Render for AutocompleteInput {
                                 .bg(theme.secondary)
                                 .border_b_1()
                                 .border_color(theme.border)
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(if self.is_searching {
-                                            self.searching_label.clone()
-                                        } else if self.search_error.is_some() {
-                                            "Search error".into()
-                                        } else if result_count == 1 {
-                                            "1 match".into()
-                                        } else {
-                                            format!("{result_count} matches").into()
-                                        }),
-                                )
+                                .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                    if self.is_searching {
+                                        self.searching_label.clone()
+                                    } else if self.search_error.is_some() {
+                                        "Search error".into()
+                                    } else if result_count == 1 {
+                                        "1 match".into()
+                                    } else {
+                                        format!("{result_count} matches").into()
+                                    },
+                                ))
                                 .child(
                                     Button::new(close_btn_id)
                                         .ghost()
@@ -479,10 +480,7 @@ mod tests {
         );
         assert_eq!(parse_direct_id("", DirectIdMode::NumericOnly), None);
         assert_eq!(parse_direct_id("12a", DirectIdMode::NumericOnly), None);
-        assert_eq!(
-            parse_direct_id("repo/42", DirectIdMode::NumericOnly),
-            None
-        );
+        assert_eq!(parse_direct_id("repo/42", DirectIdMode::NumericOnly), None);
         assert_eq!(
             parse_direct_id("#12345 - Title", DirectIdMode::NumericOnly),
             None

@@ -59,7 +59,11 @@ impl DiagramBuilderView {
                     )
                     .into_any_element(),
                 FeedItem::Status { text, is_error } => {
-                    let color = if *is_error { red } else { theme.muted_foreground };
+                    let color = if *is_error {
+                        red
+                    } else {
+                        theme.muted_foreground
+                    };
                     let icon = if *is_error {
                         LucideIcon::CircleAlert
                     } else {

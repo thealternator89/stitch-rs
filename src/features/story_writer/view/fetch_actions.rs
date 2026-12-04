@@ -1,7 +1,9 @@
 use gpui_kit::{App, Context, Window};
 
 use crate::app_state::ActiveView;
-use crate::infrastructure::providers::{build_documentation_provider, build_issue_tracker_provider};
+use crate::infrastructure::providers::{
+    build_documentation_provider, build_issue_tracker_provider,
+};
 use crate::infrastructure::runtime::spawn_tokio;
 use crate::ui::components::{
     AutocompleteEvent, AutocompleteOption, ResetState, normalize_default_model,
@@ -81,7 +83,8 @@ impl StoryWriterView {
         if let Some(handle) = self.active_handle.take() {
             handle.cancel();
         }
-        self.page_search.update(cx, |input, cx| input.clear(window, cx));
+        self.page_search
+            .update(cx, |input, cx| input.clear(window, cx));
         self.feature_search
             .update(cx, |input, cx| input.clear(window, cx));
         self.page_search_cache.clear();

@@ -297,13 +297,7 @@ impl SolutionDesignerService {
                     area,
                     extra_context,
                     mode,
-                } => build_area_design_prompt(
-                    project,
-                    area,
-                    extra_context,
-                    custom_general,
-                    *mode,
-                ),
+                } => build_area_design_prompt(project, area, extra_context, custom_general, *mode),
                 DesignSessionKind::NewArea {
                     project,
                     title,
@@ -446,8 +440,8 @@ async fn run_turn(
     let mut received_question = false;
     let mut received_complete = false;
 
-    let stream_res = CopilotService::send_and_collect_stream(session, prompt, cancel_rx, |ev| {
-        match ev {
+    let stream_res =
+        CopilotService::send_and_collect_stream(session, prompt, cancel_rx, |ev| match ev {
             StreamEvent::Status(status) => {
                 let _ = tx.send(DesignStreamEvent::Status(status));
             }
@@ -486,9 +480,8 @@ async fn run_turn(
                     }
                 }
             }
-        }
-    })
-    .await;
+        })
+        .await;
 
     match stream_res {
         Ok(turn_usage) => {
@@ -543,7 +536,8 @@ mod tests {
             })
         );
 
-        let area_done = r#"{"type": "done", "file": "01-api.md", "summary": "Defined REST + gRPC contracts"}"#;
+        let area_done =
+            r#"{"type": "done", "file": "01-api.md", "summary": "Defined REST + gRPC contracts"}"#;
         assert_eq!(
             parse_design_jsonl_line(area_done),
             Some(DesignMessage::Complete {
@@ -555,7 +549,8 @@ mod tests {
             })
         );
 
-        let paused_area = r#"{"type": "paused", "file": "01-api.md", "summary": "Saved active draft"}"#;
+        let paused_area =
+            r#"{"type": "paused", "file": "01-api.md", "summary": "Saved active draft"}"#;
         assert_eq!(
             parse_design_jsonl_line(paused_area),
             Some(DesignMessage::Complete {

@@ -100,8 +100,9 @@ impl TestCaseWriterView {
             Some(current_idx) if key == "up" => {
                 (0..current_idx).rev().find(|&i| !self.rows[i].data.deleted)
             }
-            Some(current_idx) => (current_idx + 1..self.rows.len())
-                .find(|&i| !self.rows[i].data.deleted),
+            Some(current_idx) => {
+                (current_idx + 1..self.rows.len()).find(|&i| !self.rows[i].data.deleted)
+            }
             None => self.rows.iter().position(|r| !r.data.deleted),
         };
 

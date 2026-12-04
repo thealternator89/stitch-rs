@@ -138,85 +138,90 @@ async fn run_estimation_task(
     let mut created_worktree: Option<(PathBuf, PathBuf)> = None;
 
     if req.settings.git_worktree_enabled
-        && let Some(base_dir) = req.settings.git_worktree_base_dir.clone() {
-            if !git.check_git_repo(&req.repo_path).await {
-                return EstimationStreamEvent::Error(
+        && let Some(base_dir) = req.settings.git_worktree_base_dir.clone()
+    {
+        if !git.check_git_repo(&req.repo_path).await {
+            return EstimationStreamEvent::Error(
                     "Git Worktree Support is enabled, but the selected path is not inside a Git repository."
                         .to_string(),
                 );
-            }
-
-            let repo_root = match git.get_repo_root(&req.repo_path).await {
-                Ok(root) => root,
-                Err(err) => return EstimationStreamEvent::Error(err.to_string()),
-            };
-
-            let relative_subdir = match (
-                std::fs::canonicalize(&req.repo_path),
-                std::fs::canonicalize(&repo_root),
-            ) {
-                (Ok(canon_repo), Ok(canon_root)) => canon_repo
-                    .strip_prefix(&canon_root)
-                    .map(PathBuf::from)
-                    .unwrap_or_default(),
-                _ => req
-                    .repo_path
-                    .strip_prefix(&repo_root)
-                    .map(PathBuf::from)
-                    .unwrap_or_default(),
-            };
-
-            let branch = {
-                let b = req.branch.trim();
-                if b.is_empty() {
-                    "develop".to_string()
-                } else {
-                    b.to_string()
-                }
-            };
-
-            let _ = tx.send(EstimationStreamEvent::Status(format!(
-                "Fetching branch '{branch}' and creating isolated worktree..."
-            )));
-
-            if *cancel_rx.borrow() {
-                return EstimationStreamEvent::Cancelled;
-            }
-
-            let commit_or_ref = git.fetch_branch_ref(&repo_root, &branch).await;
-            let now_ms = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0);
-            let session_id = format!("tshirt_{now_ms}");
-            let worktree_name = format!("{}_{}", GitService::sanitize_repo_name(&repo_root), session_id);
-            let worktree_path = base_dir.join(worktree_name);
-
-            if let Err(err) = git
-                .add_worktree(&repo_root, &worktree_path, &commit_or_ref)
-                .await
-            {
-                return EstimationStreamEvent::Error(err.to_string());
-            }
-
-            created_worktree = Some((repo_root.clone(), worktree_path.clone()));
-
-            let candidate_path = if relative_subdir.as_os_str().is_empty() {
-                worktree_path.clone()
-            } else {
-                worktree_path.join(&relative_subdir)
-            };
-
-            if !candidate_path.is_dir() {
-                git.remove_worktree(Some(&repo_root), &worktree_path).await;
-                return EstimationStreamEvent::Error(format!(
-                    "Subdirectory '{}' does not exist in branch '{}'.",
-                    relative_subdir.display(),
-                    branch
-                ));
-            }
-            effective_repo_path = candidate_path;
         }
+
+        let repo_root = match git.get_repo_root(&req.repo_path).await {
+            Ok(root) => root,
+            Err(err) => return EstimationStreamEvent::Error(err.to_string()),
+        };
+
+        let relative_subdir = match (
+            std::fs::canonicalize(&req.repo_path),
+            std::fs::canonicalize(&repo_root),
+        ) {
+            (Ok(canon_repo), Ok(canon_root)) => canon_repo
+                .strip_prefix(&canon_root)
+                .map(PathBuf::from)
+                .unwrap_or_default(),
+            _ => req
+                .repo_path
+                .strip_prefix(&repo_root)
+                .map(PathBuf::from)
+                .unwrap_or_default(),
+        };
+
+        let branch = {
+            let b = req.branch.trim();
+            if b.is_empty() {
+                "develop".to_string()
+            } else {
+                b.to_string()
+            }
+        };
+
+        let _ = tx.send(EstimationStreamEvent::Status(format!(
+            "Fetching branch '{branch}' and creating isolated worktree..."
+        )));
+
+        if *cancel_rx.borrow() {
+            return EstimationStreamEvent::Cancelled;
+        }
+
+        let commit_or_ref = git.fetch_branch_ref(&repo_root, &branch).await;
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let session_id = format!("tshirt_{now_ms}");
+        let worktree_name = format!(
+            "{}_{}",
+            GitService::sanitize_repo_name(&repo_root),
+            session_id
+        );
+        let worktree_path = base_dir.join(worktree_name);
+
+        if let Err(err) = git
+            .add_worktree(&repo_root, &worktree_path, &commit_or_ref)
+            .await
+        {
+            return EstimationStreamEvent::Error(err.to_string());
+        }
+
+        created_worktree = Some((repo_root.clone(), worktree_path.clone()));
+
+        let candidate_path = if relative_subdir.as_os_str().is_empty() {
+            worktree_path.clone()
+        } else {
+            worktree_path.join(&relative_subdir)
+        };
+
+        if !candidate_path.is_dir() {
+            git.remove_worktree(Some(&repo_root), &worktree_path).await;
+            return EstimationStreamEvent::Error(format!(
+                "Subdirectory '{}' does not exist in branch '{}'.",
+                relative_subdir.display(),
+                branch
+            ));
+        }
+        effective_repo_path = candidate_path;
+    }
 
     if *cancel_rx.borrow() {
         if let Some((root, wt)) = created_worktree {
@@ -254,8 +259,8 @@ async fn run_estimation_task(
     let prompt = build_tshirt_prompt(&req.description);
     let mut final_estimate: Option<(TShirtSize, String)> = None;
 
-    let stream_res = CopilotService::send_and_collect_stream(&session, &prompt, cancel_rx, |ev| {
-        match ev {
+    let stream_res =
+        CopilotService::send_and_collect_stream(&session, &prompt, cancel_rx, |ev| match ev {
             StreamEvent::Status(status) => {
                 let _ = tx.send(EstimationStreamEvent::Status(status));
             }
@@ -290,9 +295,8 @@ async fn run_estimation_task(
                     }
                 }
             }
-        }
-    })
-    .await;
+        })
+        .await;
 
     let _ = session.disconnect().await;
     if let Some((root, wt)) = created_worktree {

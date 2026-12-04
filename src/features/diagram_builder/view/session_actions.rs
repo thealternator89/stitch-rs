@@ -466,7 +466,8 @@ impl DiagramBuilderView {
                 self.change_input
                     .update(cx, |input, cx| input.set_value(draft, window, cx));
             }
-            self.status_notice = Some("Turn cancelled — reverted to the previous turn.".to_string());
+            self.status_notice =
+                Some("Turn cancelled — reverted to the previous turn.".to_string());
             self.feed_scroll_handle.scroll_to_bottom();
         } else {
             let service = Arc::clone(&self.service);

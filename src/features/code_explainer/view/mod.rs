@@ -75,7 +75,8 @@ impl CodeExplainerView {
         let repo_path_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("/path/to/local/project"));
         let branch_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Optional: branch to explore (blank = working copy)")
+            InputState::new(window, cx)
+                .placeholder("Optional: branch to explore (blank = working copy)")
         });
         let request_input = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder(
@@ -83,7 +84,11 @@ impl CodeExplainerView {
             )
         });
         let reply_input = cx.new(|cx| {
-            new_chat_input_state("Type your answer (or 'proceed') and press Enter...", window, cx)
+            new_chat_input_state(
+                "Type your answer (or 'proceed') and press Enter...",
+                window,
+                cx,
+            )
         });
         let refinement_input = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder(
@@ -102,8 +107,7 @@ impl CodeExplainerView {
         });
 
         let state_sub = cx.observe_in(&app_state, window, |this, app_state, window, cx| {
-            let default_model =
-                normalize_default_model(&app_state.read(cx).settings.copilot_model);
+            let default_model = normalize_default_model(&app_state.read(cx).settings.copilot_model);
             if !this.user_overrode_model && default_model != this.selected_model {
                 this.selected_model = default_model.clone();
                 this.model_dropdown.update(cx, |dd, cx| {
@@ -266,16 +270,13 @@ impl Render for CodeExplainerView {
         let reset_state = self.reset_state(cx);
         let view_for_reset = cx.entity();
 
-        let reset_btn = render_tool_reset_button(
-            "explain-header-reset",
-            reset_state,
-            move |window, cx| {
+        let reset_btn =
+            render_tool_reset_button("explain-header-reset", reset_state, move |window, cx| {
                 view_for_reset.update(cx, |this, cx| {
                     this.request_reset(window, cx);
                 });
-            },
-        )
-        .into_any_element();
+            })
+            .into_any_element();
 
         v_flex()
             .size_full()
@@ -285,36 +286,40 @@ impl Render for CodeExplainerView {
                 Some(reset_btn),
                 cx,
             ))
-            .child(div().flex_1().min_h_0().w_full().child(
-                if self.stage == Stage::Idle {
-                    self.render_start_screen(cx)
-                } else {
-                    let view_for_dismiss = cx.entity();
-                    v_flex()
-                        .size_full()
-                        .child(self.render_context_bar(cx))
-                        .when_some(self.validation_error.clone(), |col, err| {
-                            col.child(render_active_error_banner(
-                                "explain-dismiss-active-error",
-                                err,
-                                move |_, cx| {
-                                    view_for_dismiss.update(cx, |this, cx| {
-                                        this.validation_error = None;
-                                        cx.notify();
-                                    });
-                                },
-                                cx,
-                            ))
-                        })
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_h_0()
-                                .w_full()
-                                .child(self.render_right_pane(cx)),
-                        )
-                        .into_any_element()
-                },
-            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(if self.stage == Stage::Idle {
+                        self.render_start_screen(cx)
+                    } else {
+                        let view_for_dismiss = cx.entity();
+                        v_flex()
+                            .size_full()
+                            .child(self.render_context_bar(cx))
+                            .when_some(self.validation_error.clone(), |col, err| {
+                                col.child(render_active_error_banner(
+                                    "explain-dismiss-active-error",
+                                    err,
+                                    move |_, cx| {
+                                        view_for_dismiss.update(cx, |this, cx| {
+                                            this.validation_error = None;
+                                            cx.notify();
+                                        });
+                                    },
+                                    cx,
+                                ))
+                            })
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .w_full()
+                                    .child(self.render_right_pane(cx)),
+                            )
+                            .into_any_element()
+                    }),
+            )
     }
 }

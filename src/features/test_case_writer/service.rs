@@ -20,13 +20,8 @@ pub struct TestCaseGenerationRequest {
 #[derive(Debug, Clone)]
 pub enum TestCaseGenerationStreamEvent {
     TestCase(TestCase),
-    Completed {
-        count: usize,
-        usage: CopilotUsage,
-    },
-    TimedOut {
-        timeout_secs: u64,
-    },
+    Completed { count: usize, usage: CopilotUsage },
+    TimedOut { timeout_secs: u64 },
     Cancelled,
     Error(String),
 }
@@ -176,10 +171,11 @@ async fn run_test_case_generation_task(
     let mut count = 0usize;
     let stream_res = CopilotService::send_and_collect_stream(&session, &prompt, cancel_rx, |ev| {
         if let StreamEvent::JsonLine(line) = ev
-            && let Some(tc) = parse_test_case_jsonl_line(&line) {
-                count += 1;
-                let _ = tx.send(TestCaseGenerationStreamEvent::TestCase(tc));
-            }
+            && let Some(tc) = parse_test_case_jsonl_line(&line)
+        {
+            count += 1;
+            let _ = tx.send(TestCaseGenerationStreamEvent::TestCase(tc));
+        }
     })
     .await;
 
@@ -211,7 +207,8 @@ mod tests {
         assert!(!tc.deleted);
 
         let missing_priority = r#"{"description": "Edge check", "preConditions": "", "steps": "1. Go", "expectedResult": "Ok", "priority": "  "}"#;
-        let tc_default_prio = parse_test_case_jsonl_line(missing_priority).expect("default priority");
+        let tc_default_prio =
+            parse_test_case_jsonl_line(missing_priority).expect("default priority");
         assert_eq!(tc_default_prio.priority, "Medium");
 
         assert!(parse_test_case_jsonl_line("```json").is_none());

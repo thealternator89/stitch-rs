@@ -129,10 +129,11 @@ pub fn save_markdown_file_dialog(
         .spawn(cx, async move |cx| {
             if let Ok(Ok(Some(path))) = receiver.await {
                 let write_path = path.clone();
-                let res = spawn_tokio(async move {
-                    tokio::fs::write(&write_path, markdown.as_bytes()).await
-                })
-                .await;
+                let res =
+                    spawn_tokio(
+                        async move { tokio::fs::write(&write_path, markdown.as_bytes()).await },
+                    )
+                    .await;
                 let outcome = match res {
                     Ok(Ok(())) => Ok(path.to_string_lossy().to_string()),
                     Ok(Err(err)) => Err(err.to_string()),
@@ -153,7 +154,10 @@ mod tests {
     #[test]
     fn suggested_markdown_file_name_uses_first_heading_or_fallback() {
         assert_eq!(
-            suggested_markdown_file_name("\n# Invoice Totals & Tax!\n\ntext", "code-explanation.md"),
+            suggested_markdown_file_name(
+                "\n# Invoice Totals & Tax!\n\ntext",
+                "code-explanation.md"
+            ),
             "invoice-totals-tax.md"
         );
         assert_eq!(

@@ -29,9 +29,13 @@ impl GitService {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        cmd.output()
-            .await
-            .with_context(|| format!("failed to execute git {} in {}", args.join(" "), dir.display()))
+        cmd.output().await.with_context(|| {
+            format!(
+                "failed to execute git {} in {}",
+                args.join(" "),
+                dir.display()
+            )
+        })
     }
 
     /// Returns `true` if `path` is inside a Git working tree.
@@ -65,13 +69,14 @@ impl GitService {
     pub async fn fetch_branch_ref(&self, repo_root: &Path, branch: &str) -> String {
         if let Ok(fetch_out) = Self::run_git(repo_root, &["fetch", "origin", branch]).await
             && fetch_out.status.success()
-                && let Ok(rev_out) = Self::run_git(repo_root, &["rev-parse", "FETCH_HEAD"]).await
-                    && rev_out.status.success() {
-                        let sha = String::from_utf8_lossy(&rev_out.stdout).trim().to_string();
-                        if !sha.is_empty() {
-                            return sha;
-                        }
-                    }
+            && let Ok(rev_out) = Self::run_git(repo_root, &["rev-parse", "FETCH_HEAD"]).await
+            && rev_out.status.success()
+        {
+            let sha = String::from_utf8_lossy(&rev_out.stdout).trim().to_string();
+            if !sha.is_empty() {
+                return sha;
+            }
+        }
         branch.to_string()
     }
 
@@ -103,13 +108,17 @@ impl GitService {
 
     /// Resolves the current checked-out branch name, falling back to the commit SHA when detached.
     pub async fn get_current_ref(&self, repo_path: &Path) -> anyhow::Result<String> {
-        if let Ok(branch_out) = Self::run_git(repo_path, &["symbolic-ref", "--short", "-q", "HEAD"]).await
-            && branch_out.status.success() {
-                let branch = String::from_utf8_lossy(&branch_out.stdout).trim().to_string();
-                if !branch.is_empty() {
-                    return Ok(branch);
-                }
+        if let Ok(branch_out) =
+            Self::run_git(repo_path, &["symbolic-ref", "--short", "-q", "HEAD"]).await
+            && branch_out.status.success()
+        {
+            let branch = String::from_utf8_lossy(&branch_out.stdout)
+                .trim()
+                .to_string();
+            if !branch.is_empty() {
+                return Ok(branch);
             }
+        }
 
         let sha_out = Self::run_git(repo_path, &["rev-parse", "HEAD"]).await?;
         if !sha_out.status.success() {
@@ -196,14 +205,15 @@ impl GitService {
     /// Detects merge commits (`> 1` parent) to diff against `HEAD~1`; otherwise uses `target_branch`.
     pub async fn get_diff_target(&self, repo_path: &Path, target_branch: &str) -> String {
         if let Ok(out) = Self::run_git(repo_path, &["log", "-1", "--format=%P", "HEAD"]).await
-            && out.status.success() {
-                let count = String::from_utf8_lossy(&out.stdout)
-                    .split_whitespace()
-                    .count();
-                if count > 1 {
-                    return "HEAD~1".to_string();
-                }
+            && out.status.success()
+        {
+            let count = String::from_utf8_lossy(&out.stdout)
+                .split_whitespace()
+                .count();
+            if count > 1 {
+                return "HEAD~1".to_string();
             }
+        }
         target_branch.to_string()
     }
 
@@ -616,7 +626,10 @@ T\tsrc/symlink_or_mode.rs
             let cur = git.get_current_ref(&root_tmp).await.expect("current ref");
             assert_eq!(cur, "feature/test");
 
-            let diff = git.get_diff_files(&root_tmp, "main").await.expect("diff files");
+            let diff = git
+                .get_diff_files(&root_tmp, "main")
+                .await
+                .expect("diff files");
             assert_eq!(
                 diff,
                 vec![PrDiffFile {
@@ -631,7 +644,9 @@ T\tsrc/symlink_or_mode.rs
             assert!(git.restore_ref(&root_tmp, "main").await.is_err());
 
             let _ = std::fs::remove_file(root_tmp.join("dirty.txt"));
-            git.restore_ref(&root_tmp, "main").await.expect("restore main");
+            git.restore_ref(&root_tmp, "main")
+                .await
+                .expect("restore main");
             assert_eq!(
                 git.get_current_ref(&root_tmp).await.expect("restored ref"),
                 "main"

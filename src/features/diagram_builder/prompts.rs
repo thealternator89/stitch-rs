@@ -119,8 +119,7 @@ mod tests {
 
     #[test]
     fn change_prompt_embeds_current_diagram_when_present() {
-        let with_cur =
-            build_change_request_prompt("Add Redis cache", Some("flowchart LR\nA-->B"));
+        let with_cur = build_change_request_prompt("Add Redis cache", Some("flowchart LR\nA-->B"));
         assert!(with_cur.contains("<current_diagram>\nflowchart LR\nA-->B\n</current_diagram>"));
         assert!(with_cur.contains("<requested_change>\nAdd Redis cache\n</requested_change>"));
 

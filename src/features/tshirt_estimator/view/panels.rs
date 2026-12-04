@@ -3,7 +3,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, hsla, prelude::FluentBuilder as _, px, rgb,
@@ -96,10 +98,9 @@ impl TShirtEstimatorView {
                                 )
                                 .child(Input::new(&self.branch_input))
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child("Analyzed inside an isolated temporary Git worktree."),
+                                    div().text_xs().text_color(theme.muted_foreground).child(
+                                        "Analyzed inside an isolated temporary Git worktree.",
+                                    ),
                                 ),
                         )
                     })
@@ -474,176 +475,159 @@ impl TShirtEstimatorView {
                                     .child("Estimation Complete"),
                             )
                             .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        Button::new("copy-tshirt-result")
-                                            .ghost()
-                                            .small()
-                                            .icon(
-                                                Icon::new(if self.copy_feedback.is_copied() {
-                                                    LucideIcon::Check
-                                                } else {
-                                                    LucideIcon::Copy
-                                                })
-                                                .small(),
-                                            )
-                                            .label(if self.copy_feedback.is_copied() {
-                                                "Copied!"
+                                h_flex().items_center().gap_2().child(
+                                    Button::new("copy-tshirt-result")
+                                        .ghost()
+                                        .small()
+                                        .icon(
+                                            Icon::new(if self.copy_feedback.is_copied() {
+                                                LucideIcon::Check
                                             } else {
-                                                "Copy Result"
+                                                LucideIcon::Copy
                                             })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.copy_result(&result_for_copy, cx);
-                                            })),
-                                    ),
+                                            .small(),
+                                        )
+                                        .label(if self.copy_feedback.is_copied() {
+                                            "Copied!"
+                                        } else {
+                                            "Copy Result"
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.copy_result(&result_for_copy, cx);
+                                        })),
+                                ),
                             ),
                     )
                     .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .overflow_hidden()
-                            .child(
-                                v_flex()
-                                    .size_full()
-                                    .overflow_y_scrollbar()
-                                    .p_6()
-                                    .gap_5()
-                                    .child(
-                                        h_flex()
-                                            .p_5()
-                                            .gap_5()
-                                            .items_center()
-                                            .rounded(theme.radius_lg)
-                                            .border_1()
-                                            .border_color(theme.border)
-                                            .bg(theme.sidebar)
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .flex_shrink_0()
-                                                    .size(px(90.))
-                                                    .rounded(px(14.))
-                                                    .bg(result.size.badge_color())
-                                                    .text_color(rgb(0xffffff))
-                                                    .text_3xl()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .child(result.size.label()),
+                        div().flex_1().min_h_0().w_full().overflow_hidden().child(
+                            v_flex()
+                                .size_full()
+                                .overflow_y_scrollbar()
+                                .p_6()
+                                .gap_5()
+                                .child(
+                                    h_flex()
+                                        .p_5()
+                                        .gap_5()
+                                        .items_center()
+                                        .rounded(theme.radius_lg)
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .bg(theme.sidebar)
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .flex_shrink_0()
+                                                .size(px(90.))
+                                                .rounded(px(14.))
+                                                .bg(result.size.badge_color())
+                                                .text_color(rgb(0xffffff))
+                                                .text_3xl()
+                                                .font_weight(FontWeight::BOLD)
+                                                .child(result.size.label()),
+                                        )
+                                        .child(
+                                            v_flex()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_color(theme.muted_foreground)
+                                                        .child("ESTIMATED SIZE"),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_lg()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .child(result.size.effort_hint()),
+                                                )
+                                                .when(
+                                                    result.usage.input_tokens > 0
+                                                        || result.usage.output_tokens > 0,
+                                                    |col| {
+                                                        col.child(
+                                                            div()
+                                                                .pt_1()
+                                                                .text_xs()
+                                                                .text_color(theme.muted_foreground)
+                                                                .child(format!(
+                                                                    "Tokens: {} in / {} out{}",
+                                                                    result.usage.input_tokens,
+                                                                    result.usage.output_tokens,
+                                                                    result
+                                                                        .usage
+                                                                        .model
+                                                                        .as_deref()
+                                                                        .map(|m| format!(" • {m}"))
+                                                                        .unwrap_or_default()
+                                                                )),
+                                                        )
+                                                    },
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    v_flex()
+                                        .p_5()
+                                        .gap_3()
+                                        .rounded(theme.radius_lg)
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .bg(theme.background)
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(theme.muted_foreground)
+                                                .child("REASONING & COMPLEXITY ANALYSIS"),
+                                        )
+                                        .child(
+                                            MarkdownView::new(
+                                                "tshirt-reasoning-md",
+                                                result.reasoning.clone(),
                                             )
+                                            .selectable(true),
+                                        ),
+                                )
+                                .when(!self.status_logs.is_empty(), |col| {
+                                    col.child(
+                                        v_flex()
+                                            .gap_2()
                                             .child(
-                                                v_flex()
-                                                    .gap_1()
+                                                h_flex()
+                                                    .id("toggle-tshirt-logs")
+                                                    .items_center()
+                                                    .gap_1p5()
+                                                    .px_2()
+                                                    .py_1p5()
+                                                    .rounded(theme.radius)
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.bg(theme.secondary_hover))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.logs_expanded = !this.logs_expanded;
+                                                        cx.notify();
+                                                    }))
+                                                    .child(Icon::new(logs_chevron).small())
                                                     .child(
                                                         div()
                                                             .text_xs()
-                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .font_weight(FontWeight::MEDIUM)
                                                             .text_color(theme.muted_foreground)
-                                                            .child("ESTIMATED SIZE"),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_lg()
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .child(result.size.effort_hint()),
-                                                    )
-                                                    .when(
-                                                        result.usage.input_tokens > 0
-                                                            || result.usage.output_tokens > 0,
-                                                        |col| {
-                                                            col.child(
-                                                                div()
-                                                                    .pt_1()
-                                                                    .text_xs()
-                                                                    .text_color(
-                                                                        theme.muted_foreground,
-                                                                    )
-                                                                    .child(format!(
-                                                                        "Tokens: {} in / {} out{}",
-                                                                        result.usage.input_tokens,
-                                                                        result.usage.output_tokens,
-                                                                        result
-                                                                            .usage
-                                                                            .model
-                                                                            .as_deref()
-                                                                            .map(|m| format!(
-                                                                                " • {m}"
-                                                                            ))
-                                                                            .unwrap_or_default()
-                                                                    )),
-                                                            )
-                                                        },
+                                                            .child(format!(
+                                                                "Agent Activity Log ({})",
+                                                                self.status_logs.len()
+                                                            )),
                                                     ),
-                                            ),
-                                    )
-                                    .child(
-                                        v_flex()
-                                            .p_5()
-                                            .gap_3()
-                                            .rounded(theme.radius_lg)
-                                            .border_1()
-                                            .border_color(theme.border)
-                                            .bg(theme.background)
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(theme.muted_foreground)
-                                                    .child("REASONING & COMPLEXITY ANALYSIS"),
                                             )
-                                            .child(
-                                                MarkdownView::new(
-                                                    "tshirt-reasoning-md",
-                                                    result.reasoning.clone(),
-                                                )
-                                                .selectable(true),
-                                            ),
+                                            .when(self.logs_expanded, |col| {
+                                                col.child(self.render_terminal_box(Some(220.0), cx))
+                                            }),
                                     )
-                                    .when(!self.status_logs.is_empty(), |col| {
-                                        col.child(
-                                            v_flex()
-                                                .gap_2()
-                                                .child(
-                                                    h_flex()
-                                                        .id("toggle-tshirt-logs")
-                                                        .items_center()
-                                                        .gap_1p5()
-                                                        .px_2()
-                                                        .py_1p5()
-                                                        .rounded(theme.radius)
-                                                        .cursor_pointer()
-                                                        .hover(|s| s.bg(theme.secondary_hover))
-                                                        .on_click(cx.listener(
-                                                            |this, _, _, cx| {
-                                                                this.logs_expanded =
-                                                                    !this.logs_expanded;
-                                                                cx.notify();
-                                                            },
-                                                        ))
-                                                        .child(Icon::new(logs_chevron).small())
-                                                        .child(
-                                                            div()
-                                                                .text_xs()
-                                                                .font_weight(FontWeight::MEDIUM)
-                                                                .text_color(theme.muted_foreground)
-                                                                .child(format!(
-                                                                    "Agent Activity Log ({})",
-                                                                    self.status_logs.len()
-                                                                )),
-                                                        ),
-                                                )
-                                                .when(self.logs_expanded, |col| {
-                                                    col.child(
-                                                        self.render_terminal_box(Some(220.0), cx),
-                                                    )
-                                                }),
-                                        )
-                                    }),
-                            ),
+                                }),
+                        ),
                     )
                     .into_any_element()
             }
@@ -668,7 +652,9 @@ impl TShirtEstimatorView {
                                     .items_center()
                                     .gap_2()
                                     .text_color(red)
-                                    .child(Icon::new(LucideIcon::CircleAlert).with_size(Size::Medium))
+                                    .child(
+                                        Icon::new(LucideIcon::CircleAlert).with_size(Size::Medium),
+                                    )
                                     .child(
                                         div()
                                             .text_sm()

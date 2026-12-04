@@ -182,15 +182,12 @@ impl SettingsView {
             });
         });
 
-        let connectors_view = cx.new(|cx| {
-            ConnectorsSettingsView::new(app_state.clone(), initial_settings, window, cx)
-        });
-        let prompts_view = cx.new(|cx| {
-            PromptsSettingsView::new(app_state.clone(), initial_settings, window, cx)
-        });
-        let pr_reviewer_view = cx.new(|cx| {
-            PrReviewerSettingsView::new(app_state.clone(), initial_settings, window, cx)
-        });
+        let connectors_view = cx
+            .new(|cx| ConnectorsSettingsView::new(app_state.clone(), initial_settings, window, cx));
+        let prompts_view =
+            cx.new(|cx| PromptsSettingsView::new(app_state.clone(), initial_settings, window, cx));
+        let pr_reviewer_view = cx
+            .new(|cx| PrReviewerSettingsView::new(app_state.clone(), initial_settings, window, cx));
 
         let mut view = Self {
             app_state,
@@ -207,12 +204,7 @@ impl SettingsView {
             scanning_worktrees: false,
             cleaning_worktrees: false,
             worktree_cleanup_feedback: None,
-            _subscriptions: vec![
-                state_sub,
-                worktree_sub,
-                solution_design_sub,
-                model_sub,
-            ],
+            _subscriptions: vec![state_sub, worktree_sub, solution_design_sub, model_sub],
         };
 
         view.scan_worktrees(initial_worktree_dir_path, window, cx);
@@ -311,18 +303,13 @@ impl Render for SettingsView {
                     .w_full()
                     .child(self.render_sidebar(cx))
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .overflow_hidden()
-                            .child(
-                                v_flex()
-                                    .size_full()
-                                    .overflow_y_scrollbar()
-                                    .p_6()
-                                    .child(active_content),
-                            ),
+                        div().flex_1().min_w_0().h_full().overflow_hidden().child(
+                            v_flex()
+                                .size_full()
+                                .overflow_y_scrollbar()
+                                .p_6()
+                                .child(active_content),
+                        ),
                     ),
             )
     }

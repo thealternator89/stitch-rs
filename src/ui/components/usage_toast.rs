@@ -3,7 +3,9 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::{
     App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window,
     div, hsla, prelude::FluentBuilder as _, px,
@@ -337,40 +339,12 @@ pub fn open_usage_details_modal(data: UsageToastData, window: &mut Window, cx: &
                                     .child(div().flex_1().min_w_0().child("Phase / Label"))
                                     .child(div().w(px(140.)).child("Model"))
                                     .child(
-                                        div()
-                                            .w(px(64.))
-                                            .flex()
-                                            .justify_end()
-                                            .child("Multiplier"),
+                                        div().w(px(64.)).flex().justify_end().child("Multiplier"),
                                     )
-                                    .child(
-                                        div()
-                                            .w(px(86.))
-                                            .flex()
-                                            .justify_end()
-                                            .child("Input"),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(86.))
-                                            .flex()
-                                            .justify_end()
-                                            .child("Output"),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(86.))
-                                            .flex()
-                                            .justify_end()
-                                            .child("Cached"),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(72.))
-                                            .flex()
-                                            .justify_end()
-                                            .child("% Cached"),
-                                    ),
+                                    .child(div().w(px(86.)).flex().justify_end().child("Input"))
+                                    .child(div().w(px(86.)).flex().justify_end().child("Output"))
+                                    .child(div().w(px(86.)).flex().justify_end().child("Cached"))
+                                    .child(div().w(px(72.)).flex().justify_end().child("% Cached")),
                             )
                             // Data rows
                             .child(
@@ -452,20 +426,16 @@ pub fn open_usage_details_modal(data: UsageToastData, window: &mut Window, cx: &
                                                     )),
                                             )
                                             .child(
-                                                div()
-                                                    .w(px(72.))
-                                                    .flex()
-                                                    .justify_end()
-                                                    .child(
-                                                        div()
-                                                            .px_1p5()
-                                                            .py_0p5()
-                                                            .rounded(px(4.))
-                                                            .bg(green_bg)
-                                                            .text_color(green)
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .child(format!("{row_pct}%")),
-                                                    ),
+                                                div().w(px(72.)).flex().justify_end().child(
+                                                    div()
+                                                        .px_1p5()
+                                                        .py_0p5()
+                                                        .rounded(px(4.))
+                                                        .bg(green_bg)
+                                                        .text_color(green)
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .child(format!("{row_pct}%")),
+                                                ),
                                             )
                                     })),
                             )
@@ -532,18 +502,14 @@ pub fn open_usage_details_modal(data: UsageToastData, window: &mut Window, cx: &
                     ),
             )
             .footer(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_end()
-                    .child(
-                        Button::new("usage-details-modal-close")
-                            .primary()
-                            .label("Close")
-                            .on_click(|_, window, cx| {
-                                window.close_dialog(cx);
-                            }),
-                    ),
+                h_flex().w_full().items_center().justify_end().child(
+                    Button::new("usage-details-modal-close")
+                        .primary()
+                        .label("Close")
+                        .on_click(|_, window, cx| {
+                            window.close_dialog(cx);
+                        }),
+                ),
             )
     });
 }

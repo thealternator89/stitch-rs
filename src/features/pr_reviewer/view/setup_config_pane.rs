@@ -261,15 +261,12 @@ impl PrReviewerView {
                         v_flex()
                             .gap_1()
                             .child(Slider::new(&self.parallelism_slider).horizontal())
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(format!(
-                                        "Range: 1 to {max_limit} workers (CPUs: {})",
-                                        self.cpu_count
-                                    )),
-                            )
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                format!(
+                                    "Range: 1 to {max_limit} workers (CPUs: {})",
+                                    self.cpu_count
+                                ),
+                            ))
                             .into_any_element()
                     }),
             )

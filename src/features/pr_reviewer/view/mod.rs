@@ -19,7 +19,9 @@ use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
@@ -139,9 +141,8 @@ impl PrReviewerView {
             };
             InputState::new(window, cx).placeholder(placeholder)
         });
-        let repo_path_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("/path/to/local/repository")
-        });
+        let repo_path_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("/path/to/local/repository"));
 
         let selected_model = normalize_default_model(&initial_settings.copilot_model);
         let model_dropdown = cx.new(|cx| {
@@ -198,13 +199,16 @@ impl PrReviewerView {
             }
         });
 
-        let manual_sub = cx.subscribe_in(&manual_pr_input, window, |this, _, event, window, cx| {
-            match event {
-                InputEvent::PressEnter { .. } => this.handle_manual_pr_submit(window, cx),
-                InputEvent::Change => cx.notify(),
-                _ => {}
-            }
-        });
+        let manual_sub =
+            cx.subscribe_in(
+                &manual_pr_input,
+                window,
+                |this, _, event, window, cx| match event {
+                    InputEvent::PressEnter { .. } => this.handle_manual_pr_submit(window, cx),
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                },
+            );
 
         let repo_sub = cx.subscribe(&repo_path_input, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -289,7 +293,10 @@ impl PrReviewerView {
             if next_personas != this.personas {
                 this.personas = next_personas;
                 if this.selected_persona != "None"
-                    && !this.personas.iter().any(|p| p.name == this.selected_persona)
+                    && !this
+                        .personas
+                        .iter()
+                        .any(|p| p.name == this.selected_persona)
                 {
                     this.selected_persona = "None".to_string();
                 }
@@ -301,8 +308,7 @@ impl PrReviewerView {
                 });
             }
             if !this.user_overrode_parallelism && this.cpu_count >= 4 {
-                let synced =
-                    resolve_effective_parallelism(None, settings_parallel, this.cpu_count);
+                let synced = resolve_effective_parallelism(None, settings_parallel, this.cpu_count);
                 if synced != this.max_parallelism {
                     this.max_parallelism = synced;
                     this.parallelism_slider.update(cx, |slider, cx| {

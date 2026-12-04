@@ -93,11 +93,7 @@ impl UsageHistoryView {
                                     .xsmall()
                                     .text_color(theme.muted_foreground),
                             )
-                            .child(
-                                Icon::new(tool_icon)
-                                    .small()
-                                    .text_color(theme.primary),
-                            )
+                            .child(Icon::new(tool_icon).small().text_color(theme.primary))
                             .child(
                                 div()
                                     .text_xs()
@@ -108,30 +104,25 @@ impl UsageHistoryView {
                             ),
                     )
                     // Context Reference badge
-                    .child(
+                    .child(div().w(px(140.)).min_w_0().child(if ctx_ref == "-" {
                         div()
-                            .w(px(140.))
-                            .min_w_0()
-                            .child(if ctx_ref == "-" {
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child("-")
-                                    .into_any_element()
-                            } else {
-                                div()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded(px(4.))
-                                    .bg(theme.secondary)
-                                    .text_xs()
-                                    .font_family(mono_font.clone())
-                                    .text_color(theme.foreground)
-                                    .truncate()
-                                    .child(ctx_ref)
-                                    .into_any_element()
-                            }),
-                    )
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child("-")
+                            .into_any_element()
+                    } else {
+                        div()
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(4.))
+                            .bg(theme.secondary)
+                            .text_xs()
+                            .font_family(mono_font.clone())
+                            .text_color(theme.foreground)
+                            .truncate()
+                            .child(ctx_ref)
+                            .into_any_element()
+                    }))
                     // Timestamp
                     .child(
                         div()
@@ -184,16 +175,10 @@ impl UsageHistoryView {
                                                 .rounded_full()
                                                 .overflow_hidden()
                                                 .child(
-                                                    div()
-                                                        .w(relative(in_frac))
-                                                        .h_full()
-                                                        .bg(green),
+                                                    div().w(relative(in_frac)).h_full().bg(green),
                                                 )
                                                 .child(
-                                                    div()
-                                                        .w(relative(out_frac))
-                                                        .h_full()
-                                                        .bg(cyan),
+                                                    div().w(relative(out_frac)).h_full().bg(cyan),
                                                 ),
                                         )
                                     }),
@@ -292,20 +277,8 @@ impl UsageHistoryView {
                             .text_color(theme.muted_foreground)
                             .child(div().flex_1().min_w_0().child("Phase / Label"))
                             .child(div().w(px(160.)).child("Model"))
-                            .child(
-                                div()
-                                    .w(px(72.))
-                                    .flex()
-                                    .justify_end()
-                                    .child("Multiplier"),
-                            )
-                            .child(
-                                div()
-                                    .w(px(105.))
-                                    .flex()
-                                    .justify_end()
-                                    .child("Input Tokens"),
-                            )
+                            .child(div().w(px(72.)).flex().justify_end().child("Multiplier"))
+                            .child(div().w(px(105.)).flex().justify_end().child("Input Tokens"))
                             .child(
                                 div()
                                     .w(px(105.))
@@ -320,13 +293,7 @@ impl UsageHistoryView {
                                     .justify_end()
                                     .child("Cached Tokens"),
                             )
-                            .child(
-                                div()
-                                    .w(px(80.))
-                                    .flex()
-                                    .justify_end()
-                                    .child("% Cached"),
-                            ),
+                            .child(div().w(px(80.)).flex().justify_end().child("% Cached")),
                     )
                     // Table Rows
                     .children(usages.iter().enumerate().map(|(idx, row)| {
@@ -395,20 +362,16 @@ impl UsageHistoryView {
                                     .child(format_token_count(row.cache_read_tokens)),
                             )
                             .child(
-                                div()
-                                    .w(px(80.))
-                                    .flex()
-                                    .justify_end()
-                                    .child(
-                                        div()
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded(px(4.))
-                                            .bg(green_bg)
-                                            .text_color(green)
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .child(format!("{row_pct}%")),
-                                    ),
+                                div().w(px(80.)).flex().justify_end().child(
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(4.))
+                                        .bg(green_bg)
+                                        .text_color(green)
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(format!("{row_pct}%")),
+                                ),
                             )
                     }))
                     // Bold Total Summary Footer Row when llm_usages.len() > 1

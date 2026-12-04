@@ -167,7 +167,9 @@ pub fn build_code_review_provider(
         "azureDevOps" => {
             let (org, pat) = azure_devops_credentials(settings)?;
             let project = settings.connectors.azure_dev_ops.project.trim();
-            Ok(Arc::new(AzureDevOpsCodeReviewClient::new(org, pat, project)))
+            Ok(Arc::new(AzureDevOpsCodeReviewClient::new(
+                org, pat, project,
+            )))
         }
         "github" => {
             let (token, owner) = github_credentials(settings)?;
@@ -335,9 +337,10 @@ pub async fn discover_known_docs(
                 continue;
             }
             if let Some(page_id) = doc_provider.extract_page_id(&url)
-                && seen_ids.insert(page_id.clone()) {
-                    page_ids.push(page_id);
-                }
+                && seen_ids.insert(page_id.clone())
+            {
+                page_ids.push(page_id);
+            }
         }
     }
 
@@ -349,9 +352,7 @@ pub async fn discover_known_docs(
                 title: page.title,
             }),
             Err(err) => {
-                eprintln!(
-                    "Warning: failed to fetch metadata for Confluence page {page_id}: {err}"
-                );
+                eprintln!("Warning: failed to fetch metadata for Confluence page {page_id}: {err}");
                 known_docs.push(KnownDoc {
                     id: page_id.clone(),
                     title: format!("Document ID: {page_id}"),

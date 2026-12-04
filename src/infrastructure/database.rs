@@ -69,7 +69,10 @@ impl SqliteConn {
                 }
                 err
             };
-            bail!("failed to open SQLite database at {}: {msg}", path.display());
+            bail!(
+                "failed to open SQLite database at {}: {msg}",
+                path.display()
+            );
         }
         Ok(Self { raw })
     }
@@ -77,15 +80,8 @@ impl SqliteConn {
     fn execute_batch(&self, sql: &str) -> anyhow::Result<()> {
         let c_sql = CString::new(sql).context("SQL batch contains interior NUL byte")?;
         let mut errmsg: *mut c_char = ptr::null_mut();
-        let rc = unsafe {
-            sqlite3_exec(
-                self.raw,
-                c_sql.as_ptr(),
-                None,
-                ptr::null_mut(),
-                &mut errmsg,
-            )
-        };
+        let rc =
+            unsafe { sqlite3_exec(self.raw, c_sql.as_ptr(), None, ptr::null_mut(), &mut errmsg) };
         if rc != SQLITE_OK {
             let msg = if !errmsg.is_null() {
                 let s = unsafe { CStr::from_ptr(errmsg).to_string_lossy().into_owned() };
@@ -104,15 +100,8 @@ impl SqliteConn {
     fn prepare(&self, sql: &str) -> anyhow::Result<SqliteStmt<'_>> {
         let c_sql = CString::new(sql).context("SQL statement contains interior NUL byte")?;
         let mut stmt: *mut sqlite3_stmt = ptr::null_mut();
-        let rc = unsafe {
-            sqlite3_prepare_v2(
-                self.raw,
-                c_sql.as_ptr(),
-                -1,
-                &mut stmt,
-                ptr::null_mut(),
-            )
-        };
+        let rc =
+            unsafe { sqlite3_prepare_v2(self.raw, c_sql.as_ptr(), -1, &mut stmt, ptr::null_mut()) };
         if rc != SQLITE_OK || stmt.is_null() {
             let msg = unsafe { db_error_message(self.raw) };
             bail!("SQLite prepare error ({rc}) for `{sql}`: {msg}");
@@ -332,11 +321,12 @@ impl UsageDatabase {
         let db_path = path.as_ref().to_path_buf();
         if db_path != Path::new(":memory:")
             && let Some(parent) = db_path.parent()
-                && !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent).with_context(|| {
-                        format!("failed to create database directory {}", parent.display())
-                    })?;
-                }
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!("failed to create database directory {}", parent.display())
+            })?;
+        }
 
         let conn = SqliteConn::open(&db_path)?;
         conn.execute_batch(
@@ -894,7 +884,12 @@ mod tests {
         let db = UsageDatabase::open(":memory:").expect("open in-memory SQLite DB");
 
         let old_id = db
-            .create_session_at("Test Case Writer", Some("Ticket - 10"), 1_000, Some("2 test cases"))
+            .create_session_at(
+                "Test Case Writer",
+                Some("Ticket - 10"),
+                1_000,
+                Some("2 test cases"),
+            )
             .expect("old session");
         db.record_llm_usage(
             old_id,
@@ -909,7 +904,12 @@ mod tests {
         .expect("old usage");
 
         let new_id = db
-            .create_session_at("Test Case Writer", Some("Ticket - 11"), 5_000, Some("5 test cases"))
+            .create_session_at(
+                "Test Case Writer",
+                Some("Ticket - 11"),
+                5_000,
+                Some("5 test cases"),
+            )
             .expect("new session");
         db.record_llm_usage(
             new_id,

@@ -102,9 +102,7 @@ fn starts_with_mermaid_keyword(text: &str) -> bool {
         .find(|line| !line.is_empty())
         .unwrap_or("")
         .to_ascii_lowercase();
-    MERMAID_KEYWORDS
-        .iter()
-        .any(|kw| first_line.starts_with(kw))
+    MERMAID_KEYWORDS.iter().any(|kw| first_line.starts_with(kw))
 }
 
 fn extract_last_fenced_block(raw: &str) -> Option<String> {
@@ -149,17 +147,18 @@ pub fn extract_mermaid_from_response(raw: &str) -> Option<String> {
     let mut last_json_diagram: Option<String> = None;
     let _ = parse_resilient_jsonl(raw, |line| {
         if let Ok(msg) = serde_json::from_str::<RawDiagramMessage>(line.trim())
-            && msg.kind.trim().eq_ignore_ascii_case("diagram") {
-                let candidate = msg
-                    .mermaid
-                    .or(msg.text)
-                    .or(msg.code)
-                    .map(|s| normalize_mermaid_source(&s))
-                    .filter(|s| !s.is_empty());
-                if let Some(c) = candidate {
-                    last_json_diagram = Some(c);
-                }
+            && msg.kind.trim().eq_ignore_ascii_case("diagram")
+        {
+            let candidate = msg
+                .mermaid
+                .or(msg.text)
+                .or(msg.code)
+                .map(|s| normalize_mermaid_source(&s))
+                .filter(|s| !s.is_empty());
+            if let Some(c) = candidate {
+                last_json_diagram = Some(c);
             }
+        }
     });
     if last_json_diagram.is_some() {
         return last_json_diagram;
@@ -214,13 +213,14 @@ impl DiagramBuilderService {
 
         runtime().spawn(async move {
             if let Some(ref dir) = req.project_dir
-                && !dir.is_dir() {
-                    let _ = tx.send(DiagramStreamEvent::Error(format!(
-                        "Project directory does not exist: {}",
-                        dir.display()
-                    )));
-                    return;
-                }
+                && !dir.is_dir()
+            {
+                let _ = tx.send(DiagramStreamEvent::Error(format!(
+                    "Project directory does not exist: {}",
+                    dir.display()
+                )));
+                return;
+            }
 
             let session_id = service.next_session_id.fetch_add(1, Ordering::Relaxed);
             let (cancel_tx, cancel_rx) = watch::channel(false);
@@ -285,8 +285,7 @@ impl DiagramBuilderService {
 
             *session_slot.lock().await = Some(Arc::clone(&session));
 
-            let prompt =
-                build_initial_diagram_prompt(&req.description, req.project_dir.is_some());
+            let prompt = build_initial_diagram_prompt(&req.description, req.project_dir.is_some());
 
             let _turn_guard = turn_lock.lock().await;
             if *cancel_rx.borrow() || *turn_cancel_rx.borrow() {
@@ -341,8 +340,7 @@ impl DiagramBuilderService {
                 }
             };
 
-            let prompt =
-                build_change_request_prompt(&change_request, current_mermaid.as_deref());
+            let prompt = build_change_request_prompt(&change_request, current_mermaid.as_deref());
 
             let _turn_guard = turn_lock.lock().await;
             if *session_cancel_rx.borrow() || *turn_cancel_rx.borrow() {
@@ -397,8 +395,7 @@ impl DiagramBuilderService {
                 }
             };
 
-            let prompt =
-                build_syntax_fix_prompt(&broken_mermaid, &error, 1, MAX_AUTO_FIX_ATTEMPTS);
+            let prompt = build_syntax_fix_prompt(&broken_mermaid, &error, 1, MAX_AUTO_FIX_ATTEMPTS);
 
             let _turn_guard = turn_lock.lock().await;
             if *session_cancel_rx.borrow() || *turn_cancel_rx.borrow() {
@@ -463,27 +460,29 @@ impl DiagramBuilderService {
         )) = lookup
         {
             if let Some(session) = session_slot.lock().await.clone()
-                && !*session_cancel_rx.borrow() {
-                    return Ok((
-                        session,
-                        cumulative_usage,
-                        turn_lock,
-                        session_cancel_rx,
-                        turn_cancel_rx,
-                        turn_cancel_guard,
-                    ));
-                }
+                && !*session_cancel_rx.borrow()
+            {
+                return Ok((
+                    session,
+                    cumulative_usage,
+                    turn_lock,
+                    session_cancel_rx,
+                    turn_cancel_rx,
+                    turn_cancel_guard,
+                ));
+            }
             drop(turn_cancel_guard);
         }
 
         // No active session (e.g. user cancelled a previous turn) — recreate seamlessly.
         if let Some(ref dir) = project_dir
-            && !dir.is_dir() {
-                return Err(DiagramStreamEvent::Error(format!(
-                    "Project directory does not exist: {}",
-                    dir.display()
-                )));
-            }
+            && !dir.is_dir()
+        {
+            return Err(DiagramStreamEvent::Error(format!(
+                "Project directory does not exist: {}",
+                dir.display()
+            )));
+        }
 
         let session_id = self.next_session_id.fetch_add(1, Ordering::Relaxed);
         let (cancel_tx, cancel_rx) = watch::channel(false);
@@ -747,7 +746,8 @@ mod tests {
 
     #[test]
     fn extracts_mermaid_from_jsonl_response() {
-        let raw = r#"{"type": "diagram", "mermaid": "flowchart TD\n    A[\"Start\"] --> B[\"End\"]"}"#;
+        let raw =
+            r#"{"type": "diagram", "mermaid": "flowchart TD\n    A[\"Start\"] --> B[\"End\"]"}"#;
         let extracted = extract_mermaid_from_response(raw).expect("jsonl diagram");
         assert_eq!(extracted, "flowchart TD\n    A[\"Start\"] --> B[\"End\"]");
     }

@@ -300,7 +300,9 @@ impl WorkspaceShell {
             Some(view) => {
                 let state = self.app_state.read(cx);
                 match view {
-                    ActiveView::TShirtEstimator => state.tshirt_estimator.clone().into_any_element(),
+                    ActiveView::TShirtEstimator => {
+                        state.tshirt_estimator.clone().into_any_element()
+                    }
                     ActiveView::CodeExplainer => state.code_explainer.clone().into_any_element(),
                     ActiveView::SolutionDesigner => {
                         state.solution_designer.clone().into_any_element()
@@ -308,7 +310,9 @@ impl WorkspaceShell {
                     ActiveView::DiagramBuilder => state.diagram_builder.clone().into_any_element(),
                     ActiveView::StoryWriter => state.story_writer.clone().into_any_element(),
                     ActiveView::TestCaseWriter => state.test_case_writer.clone().into_any_element(),
-                    ActiveView::StoryElaborator => state.story_elaborator.clone().into_any_element(),
+                    ActiveView::StoryElaborator => {
+                        state.story_elaborator.clone().into_any_element()
+                    }
                     ActiveView::PrReviewer => state.pr_reviewer.clone().into_any_element(),
                     ActiveView::IncidentReportAssistant => {
                         state.incident_report_assistant.clone().into_any_element()

@@ -1,11 +1,12 @@
 use crate::types::TestCaseWriterPrompts;
 
 pub const DEFAULT_TC_DESCRIPTION_PROMPT: &str = "Brief description of the test scenario";
-pub const DEFAULT_TC_PRECONDITIONS_PROMPT: &str = "Any preconditions required before running the test";
-pub const DEFAULT_TC_STEPS_PROMPT: &str =
-    "Bullet-pointed or numbered steps to execute the test";
+pub const DEFAULT_TC_PRECONDITIONS_PROMPT: &str =
+    "Any preconditions required before running the test";
+pub const DEFAULT_TC_STEPS_PROMPT: &str = "Bullet-pointed or numbered steps to execute the test";
 pub const DEFAULT_TC_EXPECTED_RESULT_PROMPT: &str = "The expected result";
-pub const SYSTEM_TC_PRIORITY_PROMPT: &str = r#"Priority of the test (e.g., "High", "Medium", "Low")"#;
+pub const SYSTEM_TC_PRIORITY_PROMPT: &str =
+    r#"Priority of the test (e.g., "High", "Medium", "Low")"#;
 
 fn non_empty_or_default<'a>(custom: &'a str, default: &'a str) -> &'a str {
     let trimmed = custom.trim();
@@ -126,9 +127,13 @@ mod tests {
             &prompts,
         );
 
-        assert!(prompt.contains("<custom_instructions>\nFocus on accessibility checks.\n</custom_instructions>"));
+        assert!(prompt.contains(
+            "<custom_instructions>\nFocus on accessibility checks.\n</custom_instructions>"
+        ));
         assert!(prompt.contains("Acceptance Criteria: * Focus ring visible\n</ticket>"));
-        assert!(prompt.contains("<additional_context>\nInclude screen readers\n</additional_context>"));
+        assert!(
+            prompt.contains("<additional_context>\nInclude screen readers\n</additional_context>")
+        );
         assert!(prompt.contains("- \"description\": (string) Include negative cases."));
         assert!(prompt.contains(DEFAULT_TC_PRECONDITIONS_PROMPT));
         assert!(prompt.contains("- \"steps\": (string) Use Given/When/Then format."));

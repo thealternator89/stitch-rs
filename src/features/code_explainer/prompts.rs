@@ -64,7 +64,9 @@ mod tests {
     fn prompt_includes_request_and_custom_instructions() {
         let p = build_code_explainer_prompt("How invoices are totalled", "Prefer short sections.");
         assert!(p.contains("<user_request>\nHow invoices are totalled\n</user_request>"));
-        assert!(p.contains("<custom_instructions>\nPrefer short sections.\n</custom_instructions>"));
+        assert!(
+            p.contains("<custom_instructions>\nPrefer short sections.\n</custom_instructions>")
+        );
         assert!(p.contains("\"type\": \"question\""));
         assert!(p.contains("\"type\": \"documentation\""));
         assert!(p.contains("Read-only"));

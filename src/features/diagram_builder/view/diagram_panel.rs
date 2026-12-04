@@ -7,8 +7,8 @@ use gpui_kit::component::{Disableable as _, Icon, Sizable as _, Theme, h_flex, v
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _,
-    ScrollWheelEvent, Styled as _, StyledImage as _, div, hsla, img,
-    prelude::FluentBuilder as _, px,
+    ScrollWheelEvent, Styled as _, StyledImage as _, div, hsla, img, prelude::FluentBuilder as _,
+    px,
 };
 
 use super::DiagramBuilderView;

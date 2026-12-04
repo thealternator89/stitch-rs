@@ -743,12 +743,7 @@ pub fn set_area_status(
     status: AreaStatus,
 ) -> anyhow::Result<()> {
     let now = now_rfc3339();
-    let Some(area) = project
-        .metadata
-        .areas
-        .iter_mut()
-        .find(|a| a.id == area_id)
-    else {
+    let Some(area) = project.metadata.areas.iter_mut().find(|a| a.id == area_id) else {
         anyhow::bail!("Area '{area_id}' not found in project metadata.");
     };
     area.status = status;
@@ -967,7 +962,12 @@ fn move_dir_to_os_trash(dir: &Path) -> anyhow::Result<()> {
                 script,
             ])
             .output()
-            .with_context(|| format!("Failed to invoke PowerShell to move {} to Recycle Bin", clean_path.display()))?;
+            .with_context(|| {
+                format!(
+                    "Failed to invoke PowerShell to move {} to Recycle Bin",
+                    clean_path.display()
+                )
+            })?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();

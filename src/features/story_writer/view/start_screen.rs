@@ -2,7 +2,9 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, hsla,
     prelude::FluentBuilder as _, px,
@@ -11,7 +13,9 @@ use gpui_kit::{
 use crate::features::settings::SettingsTab;
 use crate::infrastructure::providers::confluence::strip_html_for_preview;
 use crate::types::{DocPageData, TicketData};
-use crate::ui::components::{render_context_pill, render_inline_error_box, render_inline_success_box};
+use crate::ui::components::{
+    render_context_pill, render_inline_error_box, render_inline_success_box,
+};
 
 use super::StoryWriterView;
 
@@ -145,8 +149,8 @@ impl StoryWriterView {
     pub(super) fn render_start_screen(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let settings = &self.app_state.read(cx).settings;
-        let docs_configured = settings.sources.docs == "atlassian"
-            && settings.connectors.is_atlassian_configured();
+        let docs_configured =
+            settings.sources.docs == "atlassian" && settings.connectors.is_atlassian_configured();
         let issues_configured = match settings.sources.issues.as_str() {
             "azureDevOps" => settings.connectors.is_azure_configured(),
             "github" => settings.connectors.is_github_configured(),
@@ -205,12 +209,10 @@ impl StoryWriterView {
                                         .child(Icon::new(LucideIcon::TriangleAlert).small())
                                         .child("Connector Setup Required"),
                                 )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.foreground)
-                                        .child(format!("Missing configuration for: {}.", missing.join(" & "))),
-                                )
+                                .child(div().text_xs().text_color(theme.foreground).child(format!(
+                                    "Missing configuration for: {}.",
+                                    missing.join(" & ")
+                                )))
                                 .child(
                                     Button::new("story-open-connectors")
                                         .small()
@@ -250,9 +252,11 @@ impl StoryWriterView {
                                                 .disabled(self.fetching_page || self.is_generating)
                                                 .loading(self.fetching_page)
                                                 .label("Fetch")
-                                                .on_click(cx.listener(move |this, _, window, cx| {
-                                                    this.fetch_page_by_id(&page_id, window, cx);
-                                                })),
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.fetch_page_by_id(&page_id, window, cx);
+                                                    },
+                                                )),
                                         )
                                     }),
                             )
@@ -270,19 +274,29 @@ impl StoryWriterView {
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.foreground)
-                                            .child(format!("Feature ID / Search ({issue_source_label})")),
+                                            .child(format!(
+                                                "Feature ID / Search ({issue_source_label})"
+                                            )),
                                     )
                                     .when_some(direct_feature_id, |row, feature_id| {
                                         row.child(
                                             Button::new("fetch-feature-preview")
                                                 .ghost()
                                                 .xsmall()
-                                                .disabled(self.fetching_feature || self.is_generating)
+                                                .disabled(
+                                                    self.fetching_feature || self.is_generating,
+                                                )
                                                 .loading(self.fetching_feature)
                                                 .label("Fetch")
-                                                .on_click(cx.listener(move |this, _, window, cx| {
-                                                    this.fetch_feature_by_id(&feature_id, window, cx);
-                                                })),
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.fetch_feature_by_id(
+                                                            &feature_id,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
                                         )
                                     }),
                             )

@@ -3,10 +3,13 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex,
+};
 use gpui_kit::{
-    AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, hsla, prelude::FluentBuilder as _, px,
+    AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, hsla,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::ui::components::{
@@ -133,7 +136,14 @@ impl StoryElaboratorView {
                             }),
                     ),
             )
-            .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(body))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(body),
+            )
     }
 
     fn render_elaborating_stage(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -288,17 +298,26 @@ impl StoryElaboratorView {
                     .when(
                         self.is_waiting_for_user && !self.current_suggestions.is_empty(),
                         |footer| {
-                            let chips = self.current_suggestions.iter().enumerate().map(|(idx, sug)| {
-                                let label = sug.clone();
-                                let value = sug.clone();
-                                Button::new(("elab-suggestion", idx))
-                                    .small()
-                                    .disabled(self.is_generating)
-                                    .label(label)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.submit_answer(value.clone(), false, window, cx);
-                                    }))
-                            });
+                            let chips =
+                                self.current_suggestions
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(idx, sug)| {
+                                        let label = sug.clone();
+                                        let value = sug.clone();
+                                        Button::new(("elab-suggestion", idx))
+                                            .small()
+                                            .disabled(self.is_generating)
+                                            .label(label)
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.submit_answer(
+                                                    value.clone(),
+                                                    false,
+                                                    window,
+                                                    cx,
+                                                );
+                                            }))
+                                    });
                             footer.child(render_suggestion_chips(chips, theme))
                         },
                     )

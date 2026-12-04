@@ -61,9 +61,9 @@ struct PipelineWorkerArgs {
 fn spawn_review_pipeline_worker(args: PipelineWorkerArgs) {
     runtime().spawn(async move {
         if *args.cancel_rx.borrow() {
-            let _ = args
-                .pipeline_tx
-                .send(ReviewPipelineEvent::CheckoutFailed(CheckoutError::Cancelled));
+            let _ = args.pipeline_tx.send(ReviewPipelineEvent::CheckoutFailed(
+                CheckoutError::Cancelled,
+            ));
             return;
         }
 
@@ -95,10 +95,12 @@ fn spawn_review_pipeline_worker(args: PipelineWorkerArgs) {
             }
         };
 
-        let _ = args.pipeline_tx.send(ReviewPipelineEvent::CheckoutCompleted {
-            verified: verified.clone(),
-            checkout: checkout.clone(),
-        });
+        let _ = args
+            .pipeline_tx
+            .send(ReviewPipelineEvent::CheckoutCompleted {
+                verified: verified.clone(),
+                checkout: checkout.clone(),
+            });
 
         let req = PrReviewRequest {
             repo_path: verified.path,
@@ -173,7 +175,10 @@ fn spawn_review_pipeline_worker(args: PipelineWorkerArgs) {
 impl PrReviewerView {
     pub(super) fn general_status_text(&self) -> String {
         if self.is_preparing_checkout {
-            if let Some(p) = self.phase_progress.iter().find(|p| p.id == CHECKOUT_PHASE_ID)
+            if let Some(p) = self
+                .phase_progress
+                .iter()
+                .find(|p| p.id == CHECKOUT_PHASE_ID)
                 && let Some(ref st) = p.status_text
             {
                 return st.clone();
@@ -220,7 +225,10 @@ impl PrReviewerView {
             })
     }
 
-    fn validate_review_start_inputs(&mut self, cx: &mut Context<Self>) -> Option<ValidatedReviewStart> {
+    fn validate_review_start_inputs(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<ValidatedReviewStart> {
         let Some(pr) = self
             .selected_pr
             .clone()
@@ -367,9 +375,7 @@ impl PrReviewerView {
                 title: "Critic".to_string(),
                 group: String::new(),
                 status: PhaseRunStatus::Pending,
-                status_text: Some(
-                    "Will run once the review phases have completed".to_string(),
-                ),
+                status_text: Some("Will run once the review phases have completed".to_string()),
                 reason: None,
                 comment_count: 0,
             });
@@ -400,7 +406,9 @@ impl PrReviewerView {
         self.app_state.update(cx, |state, cx| {
             state.set_task_status(
                 ActiveView::PrReviewer,
-                Some(format!("Preparing repository for PR #{pr_id_for_status}...")),
+                Some(format!(
+                    "Preparing repository for PR #{pr_id_for_status}..."
+                )),
             );
             state.set_task_progress(ActiveView::PrReviewer, Some(0.05));
             cx.notify();
@@ -417,11 +425,7 @@ impl PrReviewerView {
             pr_identifier,
             target_branch: validated.target_branch,
             expected_repo: validated.expected_repo,
-            enabled_phase_ids: validated
-                .enabled_phases
-                .into_iter()
-                .map(|p| p.id)
-                .collect(),
+            enabled_phase_ids: validated.enabled_phases.into_iter().map(|p| p.id).collect(),
             model_override: self.selected_model.clone(),
             custom_instructions: validated.custom_instructions,
             max_parallelism: self.max_parallelism,
@@ -448,7 +452,8 @@ impl PrReviewerView {
                                 {
                                     let stale_service = Arc::clone(&pr_service_for_stale);
                                     runtime().spawn(async move {
-                                        let _ = stale_service.cleanup_checkout(&verified.path).await;
+                                        let _ =
+                                            stale_service.cleanup_checkout(&verified.path).await;
                                     });
                                 }
                                 return;
@@ -618,7 +623,14 @@ impl PrReviewerView {
             });
         }
 
-        let (default_model, default_critic, default_parallelism, code_ready, models, models_loading) = {
+        let (
+            default_model,
+            default_critic,
+            default_parallelism,
+            code_ready,
+            models,
+            models_loading,
+        ) = {
             let state = self.app_state.read(cx);
             (
                 normalize_default_model(&state.settings.copilot_model),

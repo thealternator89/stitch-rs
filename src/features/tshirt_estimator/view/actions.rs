@@ -7,9 +7,7 @@ use crate::features::tshirt_estimator::service::{
     self, EstimationRequest, EstimationResult, EstimationStreamEvent,
 };
 use crate::infrastructure::notifications::NotificationService;
-use crate::ui::components::{
-    browse_single_directory, copy_text_with_feedback, open_timeout_modal,
-};
+use crate::ui::components::{browse_single_directory, copy_text_with_feedback, open_timeout_modal};
 
 use super::TShirtEstimatorView;
 use super::state::EstimatorStage;
@@ -233,7 +231,8 @@ impl TShirtEstimatorView {
         if let Some(handle) = self.active_handle.as_ref() {
             self.is_cancelling = true;
             handle.cancel();
-            self.status_logs.push("Cancelling estimation...".to_string());
+            self.status_logs
+                .push("Cancelling estimation...".to_string());
             self.terminal_scroll_handle.scroll_to_bottom();
             cx.notify();
         }

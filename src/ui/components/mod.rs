@@ -25,8 +25,8 @@ pub use chat_input::{
     bind_chat_input_keys, new_chat_input_state, render_chat_input, should_submit_chat_input,
 };
 pub use file_actions::{
-    CopyFeedbackState, browse_single_directory, copy_text_with_feedback,
-    save_markdown_file_dialog, suggested_markdown_file_name,
+    CopyFeedbackState, browse_single_directory, copy_text_with_feedback, save_markdown_file_dialog,
+    suggested_markdown_file_name,
 };
 pub use markdown_view::MarkdownView;
 #[allow(unused_imports)]

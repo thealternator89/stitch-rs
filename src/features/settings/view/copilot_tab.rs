@@ -40,9 +40,12 @@ impl SettingsView {
                     .unwrap_or_else(|| "Connected".to_string());
                 (Some(green), label, Some(info.clone()), None)
             }
-            CopilotAuthStatus::Disconnected { info, error } => {
-                (Some(amber), "Disconnected".to_string(), info.clone(), error.clone())
-            }
+            CopilotAuthStatus::Disconnected { info, error } => (
+                Some(amber),
+                "Disconnected".to_string(),
+                info.clone(),
+                error.clone(),
+            ),
         };
 
         let app_state_for_auth = self.app_state.clone();

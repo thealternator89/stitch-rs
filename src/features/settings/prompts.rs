@@ -12,11 +12,11 @@ use gpui_kit::{
 };
 
 use crate::app_state::AppState;
+use crate::features::incident_report_assistant::prompts::DEFAULT_INCIDENT_REPORT_TEMPLATE;
 use crate::features::settings::prompt_validator::{
     PromptValidationResult, ValidationVerdict, check_story_writer_prompt_complexity,
     check_test_case_writer_prompt_complexity, parse_validation_response,
 };
-use crate::features::incident_report_assistant::prompts::DEFAULT_INCIDENT_REPORT_TEMPLATE;
 use crate::features::story_writer::prompts::{
     DEFAULT_STORY_AC_PROMPT, DEFAULT_STORY_DESCRIPTION_PROMPT, DEFAULT_STORY_NOTES_PROMPT,
     DEFAULT_STORY_TITLE_PROMPT,
@@ -26,11 +26,11 @@ use crate::features::test_case_writer::prompts::{
     DEFAULT_TC_PRECONDITIONS_PROMPT, DEFAULT_TC_STEPS_PROMPT, SYSTEM_TC_PRIORITY_PROMPT,
 };
 use crate::infrastructure::runtime::spawn_tokio;
-use crate::ui::components::MarkdownView;
 use crate::types::{
     AppSettings, CodeExplainerPrompts, IncidentReportAssistantPrompts, SolutionDesignerPrompts,
     StoryElaboratorPrompts, StoryWriterPrompts, TestCaseWriterPrompts,
 };
+use crate::ui::components::MarkdownView;
 
 struct PromptToolbarSpec {
     id_prefix: &'static str,
@@ -232,19 +232,17 @@ impl PromptsSettingsView {
             &story_ac_input,
             &story_notes_input,
         ] {
-            let sub = cx.subscribe(input, |this, _, event, cx| {
-                match event {
-                    InputEvent::Blur => {
-                        if this.is_story_dirty(cx) {
-                            this.save_story_prompts(false, cx);
-                        }
+            let sub = cx.subscribe(input, |this, _, event, cx| match event {
+                InputEvent::Blur => {
+                    if this.is_story_dirty(cx) {
+                        this.save_story_prompts(false, cx);
                     }
-                    InputEvent::Change => {
-                        this.feedback = None;
-                        cx.notify();
-                    }
-                    _ => {}
                 }
+                InputEvent::Change => {
+                    this.feedback = None;
+                    cx.notify();
+                }
+                _ => {}
             });
             subs.push(sub);
         }
@@ -256,28 +254,10 @@ impl PromptsSettingsView {
             &tc_steps_input,
             &tc_expected_result_input,
         ] {
-            let sub = cx.subscribe(input, |this, _, event, cx| {
-                match event {
-                    InputEvent::Blur => {
-                        if this.is_tc_dirty(cx) {
-                            this.save_tc_prompts(false, cx);
-                        }
-                    }
-                    InputEvent::Change => {
-                        this.feedback = None;
-                        cx.notify();
-                    }
-                    _ => {}
-                }
-            });
-            subs.push(sub);
-        }
-
-        let elaborator_sub = cx.subscribe(&elaborator_general_input, |this, _, event, cx| {
-            match event {
+            let sub = cx.subscribe(input, |this, _, event, cx| match event {
                 InputEvent::Blur => {
-                    if this.is_elaborator_dirty(cx) {
-                        this.save_elaborator_prompts(false, cx);
+                    if this.is_tc_dirty(cx) {
+                        this.save_tc_prompts(false, cx);
                     }
                 }
                 InputEvent::Change => {
@@ -285,12 +265,30 @@ impl PromptsSettingsView {
                     cx.notify();
                 }
                 _ => {}
-            }
-        });
+            });
+            subs.push(sub);
+        }
+
+        let elaborator_sub =
+            cx.subscribe(
+                &elaborator_general_input,
+                |this, _, event, cx| match event {
+                    InputEvent::Blur => {
+                        if this.is_elaborator_dirty(cx) {
+                            this.save_elaborator_prompts(false, cx);
+                        }
+                    }
+                    InputEvent::Change => {
+                        this.feedback = None;
+                        cx.notify();
+                    }
+                    _ => {}
+                },
+            );
         subs.push(elaborator_sub);
 
-        let explainer_sub = cx.subscribe(&explainer_general_input, |this, _, event, cx| {
-            match event {
+        let explainer_sub =
+            cx.subscribe(&explainer_general_input, |this, _, event, cx| match event {
                 InputEvent::Blur => {
                     if this.is_explainer_dirty(cx) {
                         this.save_explainer_prompts(false, cx);
@@ -301,12 +299,12 @@ impl PromptsSettingsView {
                     cx.notify();
                 }
                 _ => {}
-            }
-        });
+            });
         subs.push(explainer_sub);
 
-        let sd_sub = cx.subscribe(&solution_designer_general_input, |this, _, event, cx| {
-            match event {
+        let sd_sub = cx.subscribe(
+            &solution_designer_general_input,
+            |this, _, event, cx| match event {
                 InputEvent::Blur => {
                     if this.is_solution_designer_dirty(cx) {
                         this.save_solution_designer_prompts(false, cx);
@@ -317,8 +315,8 @@ impl PromptsSettingsView {
                     cx.notify();
                 }
                 _ => {}
-            }
-        });
+            },
+        );
         subs.push(sd_sub);
 
         for input in [&incident_general_input, &incident_template_input] {
@@ -559,18 +557,20 @@ impl PromptsSettingsView {
             let immediate = parse_validation_response(
                 "PASS: No customized prompt statements detected. Please customize at least one field before checking.",
             );
-            let modal = cx.new(|_| PromptValidationModalView::with_outcome("Story Writer", Ok(immediate)));
+            let modal =
+                cx.new(|_| PromptValidationModalView::with_outcome("Story Writer", Ok(immediate)));
             open_validation_dialog(modal, window, cx);
             return;
         }
 
         let current_key = serde_json::to_string(&prompts).unwrap_or_default();
         if self.last_checked_story_key.as_deref() == Some(current_key.as_str())
-            && let Some(cached) = self.cached_story_result.clone() {
-                let modal = cx.new(|_| PromptValidationModalView::with_outcome("Story Writer", cached));
-                open_validation_dialog(modal, window, cx);
-                return;
-            }
+            && let Some(cached) = self.cached_story_result.clone()
+        {
+            let modal = cx.new(|_| PromptValidationModalView::with_outcome("Story Writer", cached));
+            open_validation_dialog(modal, window, cx);
+            return;
+        }
 
         let (copilot, settings) = {
             let state = self.app_state.read(cx);
@@ -636,20 +636,22 @@ impl PromptsSettingsView {
             let immediate = parse_validation_response(
                 "PASS: No customized prompt statements detected. Please customize at least one field before checking.",
             );
-            let modal =
-                cx.new(|_| PromptValidationModalView::with_outcome("Test Case Writer", Ok(immediate)));
+            let modal = cx.new(|_| {
+                PromptValidationModalView::with_outcome("Test Case Writer", Ok(immediate))
+            });
             open_validation_dialog(modal, window, cx);
             return;
         }
 
         let current_key = serde_json::to_string(&prompts).unwrap_or_default();
         if self.last_checked_tc_key.as_deref() == Some(current_key.as_str())
-            && let Some(cached) = self.cached_tc_result.clone() {
-                let modal =
-                    cx.new(|_| PromptValidationModalView::with_outcome("Test Case Writer", cached));
-                open_validation_dialog(modal, window, cx);
-                return;
-            }
+            && let Some(cached) = self.cached_tc_result.clone()
+        {
+            let modal =
+                cx.new(|_| PromptValidationModalView::with_outcome("Test Case Writer", cached));
+            open_validation_dialog(modal, window, cx);
+            return;
+        }
 
         let (copilot, settings) = {
             let state = self.app_state.read(cx);
@@ -1510,15 +1512,13 @@ impl Render for PromptsSettingsView {
             PromptsSubTab::StoryElaborator => {
                 self.render_story_elaborator_panel(cx).into_any_element()
             }
-            PromptsSubTab::CodeExplainer => {
-                self.render_code_explainer_panel(cx).into_any_element()
-            }
+            PromptsSubTab::CodeExplainer => self.render_code_explainer_panel(cx).into_any_element(),
             PromptsSubTab::SolutionDesigner => {
                 self.render_solution_designer_panel(cx).into_any_element()
             }
-            PromptsSubTab::IncidentReportAssistant => {
-                self.render_incident_report_assistant_panel(cx).into_any_element()
-            }
+            PromptsSubTab::IncidentReportAssistant => self
+                .render_incident_report_assistant_panel(cx)
+                .into_any_element(),
         };
 
         v_flex()
@@ -1750,17 +1750,14 @@ fn open_validation_dialog(
             )
             .child(modal.clone())
             .footer(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .child(
-                        Button::new("prompt-validation-close")
-                            .primary()
-                            .label("Close")
-                            .on_click(|_, window, cx| {
-                                window.close_dialog(cx);
-                            }),
-                    ),
+                h_flex().w_full().justify_end().child(
+                    Button::new("prompt-validation-close")
+                        .primary()
+                        .label("Close")
+                        .on_click(|_, window, cx| {
+                            window.close_dialog(cx);
+                        }),
+                ),
             )
     });
 }

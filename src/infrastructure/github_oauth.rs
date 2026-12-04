@@ -201,9 +201,9 @@ fn parse_token_poll_response(body: &str, now: DateTime<Utc>) -> Result<PollStepO
         Some("slow_down") => Ok(PollStepOutcome::SlowDown(raw.interval)),
         Some("expired_token") => Ok(PollStepOutcome::Terminal(DevicePollError::Expired)),
         Some("access_denied") => Ok(PollStepOutcome::Terminal(DevicePollError::AccessDenied)),
-        Some("device_flow_disabled") => {
-            Ok(PollStepOutcome::Terminal(DevicePollError::DeviceFlowDisabled))
-        }
+        Some("device_flow_disabled") => Ok(PollStepOutcome::Terminal(
+            DevicePollError::DeviceFlowDisabled,
+        )),
         Some(code) => {
             let detail = raw
                 .error_description
@@ -215,7 +215,10 @@ fn parse_token_poll_response(body: &str, now: DateTime<Utc>) -> Result<PollStepO
     }
 }
 
-fn parse_refresh_response(body: &str, now: DateTime<Utc>) -> Result<GitHubOAuthToken, RefreshError> {
+fn parse_refresh_response(
+    body: &str,
+    now: DateTime<Utc>,
+) -> Result<GitHubOAuthToken, RefreshError> {
     let raw: RawAccessTokenResponse = serde_json::from_str(body)
         .map_err(|err| RefreshError::Transient(format!("Invalid JSON from GitHub: {err}")))?;
 
@@ -309,7 +312,9 @@ impl GitHubOAuthClient {
             .body(body)
             .send()
             .await
-            .map_err(|err| anyhow::anyhow!("Failed to contact GitHub Device Flow endpoint: {err}"))?;
+            .map_err(|err| {
+                anyhow::anyhow!("Failed to contact GitHub Device Flow endpoint: {err}")
+            })?;
 
         let status = response.status();
         let text = response
@@ -370,8 +375,7 @@ impl GitHubOAuthClient {
         device: &DeviceCodeResponse,
         mut cancel_rx: watch::Receiver<bool>,
     ) -> Result<GitHubOAuthToken, DevicePollError> {
-        let deadline =
-            tokio::time::Instant::now() + Duration::from_secs(device.expires_in.max(1));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(device.expires_in.max(1));
         let mut poll_interval = Duration::from_secs(device.interval.max(1));
         let form_body = encode_device_poll_body(client_id, &device.device_code);
 
@@ -417,7 +421,8 @@ impl GitHubOAuthClient {
                 DevicePollError::Other(format!("Failed to read GitHub token response: {err}"))
             })?;
 
-            if !status.is_success() && serde_json::from_str::<RawAccessTokenResponse>(&text).is_err()
+            if !status.is_success()
+                && serde_json::from_str::<RawAccessTokenResponse>(&text).is_err()
             {
                 return Err(DevicePollError::Other(format!(
                     "GitHub token endpoint returned HTTP {status}: {text}"
@@ -546,9 +551,12 @@ impl GitHubAuthService {
     ) -> Result<GitHubOAuthToken, RefreshError> {
         let _guard = self.refresh_lock.lock().await;
 
-        let stored = self.settings_store.load_github_oauth_token().map_err(|err| {
-            RefreshError::Transient(format!("Failed to load stored GitHub OAuth token: {err}"))
-        })?;
+        let stored = self
+            .settings_store
+            .load_github_oauth_token()
+            .map_err(|err| {
+                RefreshError::Transient(format!("Failed to load stored GitHub OAuth token: {err}"))
+            })?;
 
         let Some(current) = stored else {
             return Err(RefreshError::InvalidGrant(

@@ -38,7 +38,10 @@ pub(crate) fn upsert_story_in_list(
     next_id: &mut usize,
     story: StoryData,
 ) {
-    if let Some(existing) = stories.iter_mut().find(|item| item.story.title == story.title) {
+    if let Some(existing) = stories
+        .iter_mut()
+        .find(|item| item.story.title == story.title)
+    {
         existing.story = story;
         return;
     }

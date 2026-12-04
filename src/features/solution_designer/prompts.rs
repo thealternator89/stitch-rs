@@ -11,8 +11,14 @@ pub enum AreaDesignMode {
 pub enum PauseSaveTarget<'a> {
     GroundRules,
     ReadmeRefine,
-    Area { title: &'a str, file: &'a str },
-    NewArea { title: &'a str, suggested_file: &'a str },
+    Area {
+        title: &'a str,
+        file: &'a str,
+    },
+    NewArea {
+        title: &'a str,
+        suggested_file: &'a str,
+    },
 }
 
 /// 1-based inclusive line range selected in a document for targeted refinement.
@@ -582,7 +588,12 @@ mod tests {
 
     #[test]
     fn ground_rules_prompt_includes_context_custom_instructions_and_stitch_json_guardrail() {
-        let p = build_ground_rules_prompt("Billing", "Multi-tenant SaaS", "Keep diagrams simple.", false);
+        let p = build_ground_rules_prompt(
+            "Billing",
+            "Multi-tenant SaaS",
+            "Keep diagrams simple.",
+            false,
+        );
         assert!(p.contains("Name: Billing"));
         assert!(p.contains("Multi-tenant SaaS"));
         assert!(p.contains("<custom_instructions>\nKeep diagrams simple.\n</custom_instructions>"));
@@ -619,13 +630,7 @@ mod tests {
         assert!(p.contains("Never modify sibling area `.md` files"));
         assert!(p.contains("\"type\": \"paused\""));
 
-        let resumed = build_area_design_prompt(
-            &proj,
-            &area,
-            "",
-            "",
-            AreaDesignMode::ResumeActive,
-        );
+        let resumed = build_area_design_prompt(&proj, &area, "", "", AreaDesignMode::ResumeActive);
         assert!(resumed.contains("active in-progress draft"));
         assert!(resumed.contains("do NOT re-ask questions already answered in the draft"));
         assert!(resumed.contains("## Remaining Interview Topics"));
@@ -660,7 +665,10 @@ mod tests {
             false,
             None,
         );
-        assert!(unchanged.contains("reload/read the current version of `01-event-ingestion.md` from disk"));
+        assert!(
+            unchanged
+                .contains("reload/read the current version of `01-event-ingestion.md` from disk")
+        );
         assert!(!unchanged.contains("IMPORTANT:"));
         assert!(!unchanged.contains("<current_document"));
         assert!(!unchanged.contains("<target_selection>"));
@@ -672,7 +680,9 @@ mod tests {
             true,
             None,
         );
-        assert!(changed_small.contains("IMPORTANT: `01-event-ingestion.md` has been edited on disk"));
+        assert!(
+            changed_small.contains("IMPORTANT: `01-event-ingestion.md` has been edited on disk")
+        );
         assert!(changed_small.contains("<current_document file=\"01-event-ingestion.md\">"));
         assert!(changed_small.contains("User edited section"));
 
@@ -684,8 +694,13 @@ mod tests {
             true,
             None,
         );
-        assert!(changed_large.contains("IMPORTANT: `01-event-ingestion.md` has been edited on disk"));
-        assert!(changed_large.contains("reload/read the current version of `01-event-ingestion.md` from disk"));
+        assert!(
+            changed_large.contains("IMPORTANT: `01-event-ingestion.md` has been edited on disk")
+        );
+        assert!(
+            changed_large
+                .contains("reload/read the current version of `01-event-ingestion.md` from disk")
+        );
         assert!(!changed_large.contains("<current_document"));
     }
 
@@ -706,14 +721,8 @@ mod tests {
 
         assert_eq!(range.clamp_to_line_count(0), None);
         assert_eq!(range.clamp_to_line_count(22), None);
-        assert_eq!(
-            range.clamp_to_line_count(30),
-            LineSelection::new(23, 30)
-        );
-        assert_eq!(
-            range.clamp_to_line_count(50),
-            LineSelection::new(23, 34)
-        );
+        assert_eq!(range.clamp_to_line_count(30), LineSelection::new(23, 30));
+        assert_eq!(range.clamp_to_line_count(50), LineSelection::new(23, 34));
     }
 
     #[test]

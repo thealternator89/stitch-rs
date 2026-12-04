@@ -142,10 +142,9 @@ impl StoryWriterView {
             this.handle_page_autocomplete_event(event.clone(), window, cx);
         });
 
-        let feature_sub =
-            cx.subscribe_in(&feature_search, window, |this, _, event, window, cx| {
-                this.handle_feature_autocomplete_event(event.clone(), window, cx);
-            });
+        let feature_sub = cx.subscribe_in(&feature_search, window, |this, _, event, window, cx| {
+            this.handle_feature_autocomplete_event(event.clone(), window, cx);
+        });
 
         let context_sub = cx.subscribe(&additional_context_input, |_, _, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -268,19 +267,17 @@ impl Render for StoryWriterView {
                             ))
                         })
                         .when_some(self.status_notice.clone(), |col, note| {
-                            col.child(
-                                div().mx_6().mt_3().child(render_notice_banner(
-                                    "story-dismiss-active-notice",
-                                    note,
-                                    move |_, cx| {
-                                        view_for_dismiss_notice.update(cx, |this, cx| {
-                                            this.status_notice = None;
-                                            cx.notify();
-                                        });
-                                    },
-                                    cx,
-                                )),
-                            )
+                            col.child(div().mx_6().mt_3().child(render_notice_banner(
+                                "story-dismiss-active-notice",
+                                note,
+                                move |_, cx| {
+                                    view_for_dismiss_notice.update(cx, |this, cx| {
+                                        this.status_notice = None;
+                                        cx.notify();
+                                    });
+                                },
+                                cx,
+                            )))
                         })
                         .child(
                             div()

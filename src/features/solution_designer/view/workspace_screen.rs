@@ -3,7 +3,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, hsla, prelude::FluentBuilder as _, px,
@@ -204,77 +206,88 @@ impl SolutionDesignerView {
                                 .child("No areas yet. Complete Ground Rules or click + New Area."),
                         )
                     })
-                    .children(project.metadata.areas.iter().enumerate().map(|(idx, area)| {
-                        let is_selected =
-                            self.selected_target == SelectedTarget::Area(area.id.clone());
-                        let area_id = area.id.clone();
-                        let (status_color, icon) = match area.status {
-                            AreaStatus::Planned => (theme.muted_foreground, LucideIcon::FileText),
-                            AreaStatus::Active => (amber, LucideIcon::Clock),
-                            AreaStatus::Drafted => (indigo, LucideIcon::FileCheck),
-                            AreaStatus::Finalized => (green, LucideIcon::CircleCheck),
-                        };
-                        h_flex()
-                            .id(("sd-area-nav", idx))
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .px_2p5()
-                            .py_2()
-                            .rounded(theme.radius)
-                            .cursor_pointer()
-                            .bg(if is_selected {
-                                theme.secondary
-                            } else {
-                                theme.transparent
-                            })
-                            .hover(|s| s.bg(theme.secondary_hover))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.select_target(
-                                    SelectedTarget::Area(area_id.clone()),
-                                    window,
-                                    cx,
-                                );
-                            }))
-                            .child(
+                    .children(
+                        project
+                            .metadata
+                            .areas
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, area)| {
+                                let is_selected =
+                                    self.selected_target == SelectedTarget::Area(area.id.clone());
+                                let area_id = area.id.clone();
+                                let (status_color, icon) = match area.status {
+                                    AreaStatus::Planned => {
+                                        (theme.muted_foreground, LucideIcon::FileText)
+                                    }
+                                    AreaStatus::Active => (amber, LucideIcon::Clock),
+                                    AreaStatus::Drafted => (indigo, LucideIcon::FileCheck),
+                                    AreaStatus::Finalized => (green, LucideIcon::CircleCheck),
+                                };
                                 h_flex()
-                                    .flex_1()
-                                    .min_w_0()
+                                    .id(("sd-area-nav", idx))
                                     .items_center()
+                                    .justify_between()
                                     .gap_2()
-                                    .child(Icon::new(icon).small().text_color(status_color))
+                                    .px_2p5()
+                                    .py_2()
+                                    .rounded(theme.radius)
+                                    .cursor_pointer()
+                                    .bg(if is_selected {
+                                        theme.secondary
+                                    } else {
+                                        theme.transparent
+                                    })
+                                    .hover(|s| s.bg(theme.secondary_hover))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.select_target(
+                                            SelectedTarget::Area(area_id.clone()),
+                                            window,
+                                            cx,
+                                        );
+                                    }))
                                     .child(
-                                        v_flex()
+                                        h_flex()
                                             .flex_1()
                                             .min_w_0()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(Icon::new(icon).small().text_color(status_color))
                                             .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .truncate()
-                                                    .child(area.title.clone()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_family(theme.mono_font_family.clone())
-                                                    .text_color(theme.muted_foreground)
-                                                    .truncate()
-                                                    .child(area.file.clone()),
+                                                v_flex()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .truncate()
+                                                            .child(area.title.clone()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .font_family(
+                                                                theme.mono_font_family.clone(),
+                                                            )
+                                                            .text_color(theme.muted_foreground)
+                                                            .truncate()
+                                                            .child(area.file.clone()),
+                                                    ),
                                             ),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded(px(4.))
-                                    .bg(status_color.opacity(0.12))
-                                    .text_xs()
-                                    .text_color(status_color)
-                                    .child(area.status.label()),
-                            )
-                    })),
+                                    )
+                                    .child(
+                                        div()
+                                            .px_1p5()
+                                            .py_0p5()
+                                            .rounded(px(4.))
+                                            .bg(status_color.opacity(0.12))
+                                            .text_xs()
+                                            .text_color(status_color)
+                                            .child(area.status.label()),
+                                    )
+                            }),
+                    ),
             )
             .child(
                 v_flex()

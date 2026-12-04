@@ -27,11 +27,7 @@ impl DiagramBuilderView {
         cx.notify();
     }
 
-    pub(super) fn rerender_active_snapshot(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn rerender_active_snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.history.current().map(str::to_string) else {
             return;
         };
@@ -112,11 +108,7 @@ impl DiagramBuilderView {
         cx.notify();
     }
 
-    pub(super) fn set_feedback(
-        &mut self,
-        outcome: Result<String, String>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn set_feedback(&mut self, outcome: Result<String, String>, cx: &mut Context<Self>) {
         self.feedback_notice = Some(outcome);
         self.feedback_generation = self.feedback_generation.wrapping_add(1);
         let gen_id = self.feedback_generation;

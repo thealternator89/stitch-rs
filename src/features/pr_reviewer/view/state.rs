@@ -131,7 +131,12 @@ pub(super) fn compute_phase_progress_fraction(phases: &[PhaseProgress]) -> f32 {
     }
     let done = phases
         .iter()
-        .filter(|p| matches!(p.status, PhaseRunStatus::Completed | PhaseRunStatus::Skipped))
+        .filter(|p| {
+            matches!(
+                p.status,
+                PhaseRunStatus::Completed | PhaseRunStatus::Skipped
+            )
+        })
         .count();
     (done as f32 / phases.len() as f32).clamp(0.05, 1.0)
 }

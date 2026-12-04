@@ -3,12 +3,10 @@ use std::cell::Cell;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::select::{
-    SearchableVec, Select, SelectEvent, SelectItem, SelectState,
-};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, Size, Theme,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, Size, Theme, WindowExt as _,
+    h_flex, v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, FontWeight, IntoElement,
@@ -314,7 +312,8 @@ impl ConnectorsSettingsView {
         let settings = self.app_state.read(cx).settings.clone();
         let app_state = self.app_state.clone();
         let parent_view = cx.entity();
-        let modal = cx.new(|cx| AzureConnectorModal::new(app_state, parent_view, &settings, window, cx));
+        let modal =
+            cx.new(|cx| AzureConnectorModal::new(app_state, parent_view, &settings, window, cx));
         let initial_focus = Cell::new(true);
 
         window.open_dialog(cx, move |dialog, window, cx| {
@@ -367,8 +366,8 @@ impl ConnectorsSettingsView {
         let settings = self.app_state.read(cx).settings.clone();
         let app_state = self.app_state.clone();
         let parent_view = cx.entity();
-        let modal =
-            cx.new(|cx| AtlassianConnectorModal::new(app_state, parent_view, &settings, window, cx));
+        let modal = cx
+            .new(|cx| AtlassianConnectorModal::new(app_state, parent_view, &settings, window, cx));
         let initial_focus = Cell::new(true);
 
         window.open_dialog(cx, move |dialog, window, cx| {
@@ -634,10 +633,7 @@ impl Render for ConnectorsSettingsView {
         if azure_configured {
             azure_details.push(("Org", settings.connectors.azure_dev_ops.org.clone()));
             if !settings.connectors.azure_dev_ops.project.is_empty() {
-                azure_details.push((
-                    "Project",
-                    settings.connectors.azure_dev_ops.project.clone(),
-                ));
+                azure_details.push(("Project", settings.connectors.azure_dev_ops.project.clone()));
             }
             azure_details.push((
                 "Types",
@@ -983,30 +979,36 @@ impl AzureConnectorModal {
             }
         });
 
-        let sub_feat_sel = cx.subscribe_in(&feature_type_select, window, |this, _, event, window, cx| {
-            if let SelectEvent::Confirm(Some(val)) = event {
-                let val = val.clone();
-                this.feature_type_input.update(cx, |input, cx| {
-                    input.set_value(val, window, cx);
-                });
-            }
-        });
-        let sub_story_sel = cx.subscribe_in(&story_type_select, window, |this, _, event, window, cx| {
-            if let SelectEvent::Confirm(Some(val)) = event {
-                let val = val.clone();
-                this.story_type_input.update(cx, |input, cx| {
-                    input.set_value(val, window, cx);
-                });
-            }
-        });
-        let sub_task_sel = cx.subscribe_in(&task_type_select, window, |this, _, event, window, cx| {
-            if let SelectEvent::Confirm(Some(val)) = event {
-                let val = val.clone();
-                this.task_type_input.update(cx, |input, cx| {
-                    input.set_value(val, window, cx);
-                });
-            }
-        });
+        let sub_feat_sel = cx.subscribe_in(
+            &feature_type_select,
+            window,
+            |this, _, event, window, cx| {
+                if let SelectEvent::Confirm(Some(val)) = event {
+                    let val = val.clone();
+                    this.feature_type_input.update(cx, |input, cx| {
+                        input.set_value(val, window, cx);
+                    });
+                }
+            },
+        );
+        let sub_story_sel =
+            cx.subscribe_in(&story_type_select, window, |this, _, event, window, cx| {
+                if let SelectEvent::Confirm(Some(val)) = event {
+                    let val = val.clone();
+                    this.story_type_input.update(cx, |input, cx| {
+                        input.set_value(val, window, cx);
+                    });
+                }
+            });
+        let sub_task_sel =
+            cx.subscribe_in(&task_type_select, window, |this, _, event, window, cx| {
+                if let SelectEvent::Confirm(Some(val)) = event {
+                    let val = val.clone();
+                    this.task_type_input.update(cx, |input, cx| {
+                        input.set_value(val, window, cx);
+                    });
+                }
+            });
 
         let can_autofetch = !org_val.trim().is_empty()
             && !project_val.trim().is_empty()
@@ -1107,9 +1109,27 @@ impl AzureConnectorModal {
         let story = self.story_type_input.read(cx).value().trim().to_string();
         let task = self.task_type_input.read(cx).value().trim().to_string();
 
-        update_type_select(&self.feature_type_select, &self.work_item_types, &feat, window, cx);
-        update_type_select(&self.story_type_select, &self.work_item_types, &story, window, cx);
-        update_type_select(&self.task_type_select, &self.work_item_types, &task, window, cx);
+        update_type_select(
+            &self.feature_type_select,
+            &self.work_item_types,
+            &feat,
+            window,
+            cx,
+        );
+        update_type_select(
+            &self.story_type_select,
+            &self.work_item_types,
+            &story,
+            window,
+            cx,
+        );
+        update_type_select(
+            &self.task_type_select,
+            &self.work_item_types,
+            &task,
+            window,
+            cx,
+        );
     }
 
     fn save(&mut self, cx: &mut Context<Self>) -> bool {
@@ -1128,8 +1148,7 @@ impl AzureConnectorModal {
             "Product Backlog Item",
         );
         let task_type = non_empty_or(&self.task_type_input.read(cx).value(), "Task");
-        let test_task_title =
-            non_empty_or(&self.test_task_title_input.read(cx).value(), "Testing");
+        let test_task_title = non_empty_or(&self.test_task_title_input.read(cx).value(), "Testing");
 
         let save_res = self.app_state.update(cx, |state, cx| {
             state.settings.connectors.azure_dev_ops.org = org;

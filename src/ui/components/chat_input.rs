@@ -146,7 +146,10 @@ mod tests {
             KeyContext::parse("Input").expect("valid Input context"),
         ];
 
-        assert_eq!(resolve_enter(&keymap, "enter", &chat_contexts), (false, false));
+        assert_eq!(
+            resolve_enter(&keymap, "enter", &chat_contexts),
+            (false, false)
+        );
         assert_eq!(
             resolve_enter(&keymap, "shift-enter", &chat_contexts),
             (false, true)

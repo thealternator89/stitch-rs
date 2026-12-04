@@ -155,8 +155,12 @@ mod tests {
             "Keep summary under 3 sentences.",
             custom_template,
         );
-        assert!(p.contains("<custom_instructions>\nKeep summary under 3 sentences.\n</custom_instructions>"));
-        assert!(p.contains("<incident_context>\nAPI returned 502s for 12 minutes\n</incident_context>"));
+        assert!(p.contains(
+            "<custom_instructions>\nKeep summary under 3 sentences.\n</custom_instructions>"
+        ));
+        assert!(
+            p.contains("<incident_context>\nAPI returned 502s for 12 minutes\n</incident_context>")
+        );
         assert!(p.contains("<report_template_and_requirements>\n# Custom Incident\n## Custom Cause\n## Custom Followups\n</report_template_and_requirements>"));
         assert!(!p.contains("| Affected Systems / Services |"));
     }

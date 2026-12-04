@@ -240,29 +240,29 @@ mod tests {
 
         assert!(full.contains("<review_focus>\nApply these focus and tone guidelines to your review:\nDirect and concise\n</review_focus>"));
         assert!(full.contains("phase \"Security Checks\""));
-        assert!(full.contains("<changed_files>\n- src/auth.rs (modified)\n- src/routes.rs (added)\n</changed_files>"));
+        assert!(full.contains(
+            "<changed_files>\n- src/auth.rs (modified)\n- src/routes.rs (added)\n</changed_files>"
+        ));
         assert!(full.contains("<pr_description>\nAdds login handler\n</pr_description>"));
         assert!(full.contains("<linked_story>\nStory #42: Enforce MFA\n</linked_story>"));
         assert!(full.contains("<available_documentation>"));
         assert!(full.contains("- \"Auth Spec\" (ID: 9981)"));
-        assert!(full.contains("<phase_guidelines>\nVerify auth guards on every endpoint.\n</phase_guidelines>"));
-        assert!(full.contains("<custom_instructions>\nPay attention to JWT expiry.\n</custom_instructions>"));
+        assert!(full.contains(
+            "<phase_guidelines>\nVerify auth guards on every endpoint.\n</phase_guidelines>"
+        ));
+        assert!(full.contains(
+            "<custom_instructions>\nPay attention to JWT expiry.\n</custom_instructions>"
+        ));
         assert!(full.contains("Read-only:"));
         assert!(full.contains("report_intent"));
-        assert!(full.contains(r#"{"type": "general", "comment": "Your review comment in Markdown format"}"#));
+        assert!(full.contains(
+            r#"{"type": "general", "comment": "Your review comment in Markdown format"}"#
+        ));
         assert!(full.contains(r#"{"type": "line", "file": "path/to/file", "line": 42, "context": 5, "comment": "Your line-specific review comment in Markdown format"}"#));
         assert!(!full.contains("You are "));
 
-        let minimal = build_phase_review_prompt(
-            &files,
-            "Style",
-            "Check naming.",
-            "",
-            "",
-            "",
-            &[],
-            "",
-        );
+        let minimal =
+            build_phase_review_prompt(&files, "Style", "Check naming.", "", "", "", &[], "");
         assert!(!minimal.contains("<pr_description>"));
         assert!(!minimal.contains("<linked_story>"));
         assert!(!minimal.contains("<available_documentation>"));
@@ -315,7 +315,9 @@ mod tests {
             "Reject style nitpicks aggressively.",
         );
 
-        assert!(prompt.contains("<critic_instructions>\nReject style nitpicks aggressively.\n</critic_instructions>"));
+        assert!(prompt.contains(
+            "<critic_instructions>\nReject style nitpicks aggressively.\n</critic_instructions>"
+        ));
         assert!(prompt.contains("<pr_description>\nImplements JWT login\n</pr_description>"));
         assert!(prompt.contains("<review_focus>"));
         assert!(prompt.contains("Focus on security bugs only"));

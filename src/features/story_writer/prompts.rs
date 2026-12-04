@@ -77,7 +77,9 @@ mod tests {
         let prompts = StoryWriterPrompts::default();
         let prompt = build_story_prompt("Auth Spec", "<p>Body</p>", "   ", &prompts);
 
-        assert!(prompt.contains("<confluence_page>\nTitle: Auth Spec\nContent:\n<p>Body</p>\n</confluence_page>"));
+        assert!(prompt.contains(
+            "<confluence_page>\nTitle: Auth Spec\nContent:\n<p>Body</p>\n</confluence_page>"
+        ));
         assert!(prompt.contains("<additional_context>\nNone provided\n</additional_context>"));
         assert!(!prompt.contains("<custom_instructions>"));
         assert!(prompt.contains(DEFAULT_STORY_TITLE_PROMPT));
@@ -99,7 +101,10 @@ mod tests {
         };
         let prompt = build_story_prompt("Billing", "<p>Specs</p>", "Split by API", &prompts);
 
-        assert!(prompt.contains("<custom_instructions>\nFocus on Rust services.\n</custom_instructions>"));
+        assert!(
+            prompt
+                .contains("<custom_instructions>\nFocus on Rust services.\n</custom_instructions>")
+        );
         assert!(prompt.contains("<additional_context>\nSplit by API\n</additional_context>"));
         assert!(prompt.contains("- \"title\": (string) Use verb-noun titles."));
         assert!(prompt.contains(DEFAULT_STORY_DESCRIPTION_PROMPT));

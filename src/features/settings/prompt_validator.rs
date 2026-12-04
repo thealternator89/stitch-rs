@@ -103,8 +103,7 @@ FAIL: The customized statements introduce JSONL formatting risks.
     )
 }
 
-const NO_CUSTOM_PROMPT_PASS: &str =
-    "PASS: No customized prompt statements detected. Please customize at least one field before checking.";
+const NO_CUSTOM_PROMPT_PASS: &str = "PASS: No customized prompt statements detected. Please customize at least one field before checking.";
 
 async fn run_prompt_complexity_check(
     copilot: Arc<CopilotService>,
@@ -125,7 +124,8 @@ async fn run_prompt_complexity_check(
         .await?;
 
     let (_cancel_tx, cancel_rx) = watch::channel(false);
-    let collect_res = CopilotService::send_and_collect_text(&session, &meta_prompt, cancel_rx).await;
+    let collect_res =
+        CopilotService::send_and_collect_text(&session, &meta_prompt, cancel_rx).await;
     let _ = session.disconnect().await;
 
     match collect_res {
@@ -229,6 +229,8 @@ mod tests {
         assert!(!meta.contains("You are "));
 
         let empty_meta = build_prompt_complexity_check_prompt("TEMPLATE", &[("general", " ")]);
-        assert!(empty_meta.contains("<custom_statements>\nNo custom prompt statements entered.\n</custom_statements>"));
+        assert!(empty_meta.contains(
+            "<custom_statements>\nNo custom prompt statements entered.\n</custom_statements>"
+        ));
     }
 }

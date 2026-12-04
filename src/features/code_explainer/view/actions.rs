@@ -495,12 +495,9 @@ impl CodeExplainerView {
             return;
         }
         let mut copy_feedback = self.copy_feedback;
-        copy_text_with_feedback(
-            self.doc_markdown.clone(),
-            &mut copy_feedback,
-            cx,
-            |this| &mut this.copy_feedback,
-        );
+        copy_text_with_feedback(self.doc_markdown.clone(), &mut copy_feedback, cx, |this| {
+            &mut this.copy_feedback
+        });
         self.copy_feedback = copy_feedback;
     }
 
@@ -513,14 +510,25 @@ impl CodeExplainerView {
         let start_dir = {
             let repo_raw = self.repo_path_input.read(cx).value().trim().to_string();
             let pb = PathBuf::from(repo_raw);
-            if pb.is_dir() { pb } else { std::env::temp_dir() }
+            if pb.is_dir() {
+                pb
+            } else {
+                std::env::temp_dir()
+            }
         };
         let view = cx.entity();
-        save_markdown_file_dialog(&start_dir, &suggested, markdown, window, cx, move |outcome, _, cx| {
-            view.update(cx, |this, cx| {
-                this.saved_path = Some(outcome);
-                cx.notify();
-            });
-        });
+        save_markdown_file_dialog(
+            &start_dir,
+            &suggested,
+            markdown,
+            window,
+            cx,
+            move |outcome, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.saved_path = Some(outcome);
+                    cx.notify();
+                });
+            },
+        );
     }
 }

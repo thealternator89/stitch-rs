@@ -124,10 +124,7 @@ pub(super) enum FeedItem {
 #[derive(Debug, Clone)]
 pub(super) enum RetryableTurn {
     Start(Box<DesignStartRequest>),
-    Answer {
-        prompt: String,
-        is_pause_save: bool,
-    },
+    Answer { prompt: String, is_pause_save: bool },
 }
 
 pub(super) struct SessionCompletePayload {

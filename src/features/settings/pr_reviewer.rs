@@ -4,9 +4,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, Window, div, hsla, prelude::FluentBuilder as _, px,
@@ -135,7 +133,12 @@ impl PrReviewerSettingsView {
 
         let mut next_uid = 1;
         let mut rows = Vec::new();
-        for persona in initial_settings.pr_reviewer.personas.iter().take(MAX_PERSONAS) {
+        for persona in initial_settings
+            .pr_reviewer
+            .personas
+            .iter()
+            .take(MAX_PERSONAS)
+        {
             rows.push(Self::build_row(
                 next_uid,
                 persona.name.clone(),
@@ -226,8 +229,13 @@ impl PrReviewerSettingsView {
         }
         let uid = self.next_uid;
         self.next_uid += 1;
-        self.rows
-            .push(Self::build_row(uid, String::new(), String::new(), window, cx));
+        self.rows.push(Self::build_row(
+            uid,
+            String::new(),
+            String::new(),
+            window,
+            cx,
+        ));
         self.feedback = None;
         cx.notify();
     }

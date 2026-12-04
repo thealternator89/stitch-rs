@@ -13,7 +13,8 @@ use crate::app_state::{ActiveView, AppState};
 use crate::features::tshirt_estimator::service::ActiveEstimationHandle;
 use crate::ui::components::{
     CopyFeedbackState, ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState,
-    normalize_default_model, open_reset_confirm_modal, render_tool_header, render_tool_reset_button,
+    normalize_default_model, open_reset_confirm_modal, render_tool_header,
+    render_tool_reset_button,
 };
 
 use state::EstimatorStage;
@@ -50,13 +51,13 @@ impl TShirtEstimatorView {
         let initial_model = normalize_default_model(&initial_model);
 
         let description_input = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder("Describe the feature, bug fix, or refactoring you want to estimate...")
+            TextareaState::new(window, cx).placeholder(
+                "Describe the feature, bug fix, or refactoring you want to estimate...",
+            )
         });
 
-        let repo_path_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("/path/to/local/repository")
-        });
+        let repo_path_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("/path/to/local/repository"));
 
         let branch_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -228,16 +229,13 @@ impl Render for TShirtEstimatorView {
         let reset_state = self.reset_state(cx);
         let view_for_reset = cx.entity();
 
-        let reset_btn = render_tool_reset_button(
-            "tshirt-header-reset",
-            reset_state,
-            move |window, cx| {
+        let reset_btn =
+            render_tool_reset_button("tshirt-header-reset", reset_state, move |window, cx| {
                 view_for_reset.update(cx, |this, cx| {
                     this.request_reset(window, cx);
                 });
-            },
-        )
-        .into_any_element();
+            })
+            .into_any_element();
 
         v_flex()
             .size_full()

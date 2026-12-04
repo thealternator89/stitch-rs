@@ -14,8 +14,8 @@ use gpui_kit::{
 use crate::ui::components::{
     ChatSender, MarkdownView, display_repo_name, render_chat_input, render_context_pill,
     render_copilot_chat_bubble, render_feed_empty_spinner, render_feed_working_indicator,
-    render_notice_banner, render_status_feed_pill, render_suggestion_chips, render_user_chat_bubble,
-    summarize_single_line,
+    render_notice_banner, render_status_feed_pill, render_suggestion_chips,
+    render_user_chat_bubble, summarize_single_line,
 };
 
 use super::CodeExplainerView;
@@ -220,9 +220,7 @@ impl CodeExplainerView {
         let stage_pill: Option<(&'static str, gpui_kit::Hsla)> = match self.stage {
             Stage::Idle => None,
             Stage::Investigating if self.is_generating => Some(("Investigating...", theme.primary)),
-            Stage::Investigating if self.is_waiting_for_user => {
-                Some(("Waiting for reply", indigo))
-            }
+            Stage::Investigating if self.is_waiting_for_user => Some(("Waiting for reply", indigo)),
             Stage::Investigating => Some(("Active session", theme.muted_foreground)),
             Stage::DocReady => Some(("Documentation ready", green)),
         };
@@ -270,9 +268,10 @@ impl CodeExplainerView {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child("Investigation"),
                             )
-                            .when(self.stage == Stage::Investigating && self.is_generating, |row| {
-                                row.child(Spinner::new().small().color(theme.primary))
-                            })
+                            .when(
+                                self.stage == Stage::Investigating && self.is_generating,
+                                |row| row.child(Spinner::new().small().color(theme.primary)),
+                            )
                             .when_some(stage_pill, |row, (label, color)| {
                                 row.child(
                                     div()
@@ -325,7 +324,14 @@ impl CodeExplainerView {
                             }),
                     ),
             )
-            .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(body))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(body),
+            )
     }
 
     fn render_investigating_stage(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -574,7 +580,9 @@ impl CodeExplainerView {
                             .gap_3()
                             .when_some(self.saved_path.clone(), |row, fb| {
                                 let (color, icon, msg) = match fb {
-                                    Ok(p) => (green, LucideIcon::FileCheck, format!("Saved to {p}")),
+                                    Ok(p) => {
+                                        (green, LucideIcon::FileCheck, format!("Saved to {p}"))
+                                    }
                                     Err(e) => (red, LucideIcon::CircleAlert, e),
                                 };
                                 row.child(

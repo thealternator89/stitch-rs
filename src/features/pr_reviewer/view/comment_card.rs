@@ -4,9 +4,9 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, div, hsla, prelude::FluentBuilder as _, px,
+    AnyElement, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    hsla, prelude::FluentBuilder as _, px,
 };
 
 use crate::types::{CodeContextLine, ReviewComment, ReviewCommentStatus, ReviewCommentType};
@@ -87,19 +87,14 @@ impl PrReviewerView {
                         })
                         .when(is_line, |row| {
                             row.when_some(comment_file, |r, file| {
-                                r.child(
-                                    h_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(render_truncated_path(
-                                            ("pr-comment-path-collapsed", idx),
-                                            file,
-                                            comment.line,
-                                            theme.muted_foreground,
-                                            false,
-                                            theme,
-                                        )),
-                                )
+                                r.child(h_flex().flex_1().min_w_0().child(render_truncated_path(
+                                    ("pr-comment-path-collapsed", idx),
+                                    file,
+                                    comment.line,
+                                    theme.muted_foreground,
+                                    false,
+                                    theme,
+                                )))
                             })
                         }),
                 )
@@ -172,20 +167,16 @@ impl PrReviewerView {
                             }),
                     )
                     .when_some(comment_file, |row, file| {
-                        row.child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .justify_end()
-                                .child(render_truncated_path(
-                                    ("pr-comment-path-expanded", idx),
-                                    file,
-                                    None,
-                                    theme.muted_foreground,
-                                    true,
-                                    theme,
-                                )),
-                        )
+                        row.child(h_flex().flex_1().min_w_0().justify_end().child(
+                            render_truncated_path(
+                                ("pr-comment-path-expanded", idx),
+                                file,
+                                None,
+                                theme.muted_foreground,
+                                true,
+                                theme,
+                            ),
+                        ))
                     }),
             )
             .when(
@@ -231,11 +222,7 @@ impl PrReviewerView {
                             .icon(Icon::new(LucideIcon::SquarePen).small())
                             .label("Edit")
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_edit_comment_dialog(
-                                    comment_for_edit.clone(),
-                                    window,
-                                    cx,
-                                );
+                                this.open_edit_comment_dialog(comment_for_edit.clone(), window, cx);
                             })),
                     )
                     .child(
@@ -290,139 +277,150 @@ impl PrReviewerView {
                     .child(Icon::new(LucideIcon::Ban).small().text_color(red))
                     .child(format!("Rejected Comments ({})", rejected_critiqued.len())),
             )
-            .children(rejected_critiqued.into_iter().enumerate().map(|(r_idx, comment)| {
-                let rej_id = comment.id.clone();
-                let is_expanded = self.expanded_rejected_comments.contains(&rej_id);
-                let is_line = comment.comment_type == ReviewCommentType::Line;
-                let has_code_lines = is_line
-                    && comment
-                        .code_lines
-                        .as_ref()
-                        .is_some_and(|lines| !lines.is_empty());
-                let rejected_file = comment.file.as_deref().filter(|f| !f.trim().is_empty());
-                let rejected_line = if is_expanded && has_code_lines {
-                    None
-                } else {
-                    comment.line
-                };
-                let reason_text = comment
-                    .reason
-                    .clone()
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| "Rejected".to_string());
-                let toggle_id = rej_id;
-                let md_id = SharedString::from(format!(
-                    "pr-rejected-md-{}-{}",
-                    comment.id, self.comment_render_rev
-                ));
+            .children(
+                rejected_critiqued
+                    .into_iter()
+                    .enumerate()
+                    .map(|(r_idx, comment)| {
+                        let rej_id = comment.id.clone();
+                        let is_expanded = self.expanded_rejected_comments.contains(&rej_id);
+                        let is_line = comment.comment_type == ReviewCommentType::Line;
+                        let has_code_lines = is_line
+                            && comment
+                                .code_lines
+                                .as_ref()
+                                .is_some_and(|lines| !lines.is_empty());
+                        let rejected_file =
+                            comment.file.as_deref().filter(|f| !f.trim().is_empty());
+                        let rejected_line = if is_expanded && has_code_lines {
+                            None
+                        } else {
+                            comment.line
+                        };
+                        let reason_text = comment
+                            .reason
+                            .clone()
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| "Rejected".to_string());
+                        let toggle_id = rej_id;
+                        let md_id = SharedString::from(format!(
+                            "pr-rejected-md-{}-{}",
+                            comment.id, self.comment_render_rev
+                        ));
 
-                v_flex()
-                    .p_3()
-                    .gap_2p5()
-                    .rounded(theme.radius)
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.sidebar)
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
+                        v_flex()
+                            .p_3()
+                            .gap_2p5()
+                            .rounded(theme.radius)
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.sidebar)
                             .child(
                                 h_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex_wrap()
                                     .items_center()
+                                    .justify_between()
                                     .gap_2()
                                     .child(
                                         h_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex_wrap()
                                             .items_center()
-                                            .gap_1()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded(theme.radius)
-                                            .border_1()
-                                            .border_color(red.opacity(0.4))
-                                            .bg(red.opacity(0.1))
-                                            .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(red)
-                                            .child(Icon::new(LucideIcon::CircleX).xsmall())
-                                            .child(reason_text),
-                                    )
-                                    .when_some(comment.phase.clone(), |row, phase| {
-                                        row.child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded(theme.radius)
-                                                .bg(theme.secondary)
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .child(phase),
-                                        )
-                                    })
-                                    .when(is_line, |row| {
-                                        row.when_some(rejected_file, |r, file| {
-                                            r.child(
-                                                render_truncated_path(
-                                                    ("pr-rejected-comment-path", r_idx),
-                                                    file,
-                                                    rejected_line,
-                                                    theme.muted_foreground,
-                                                    false,
-                                                    theme,
-                                                )
-                                                .max_w(px(280.)),
+                                            .gap_2()
+                                            .child(
+                                                h_flex()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .px_2()
+                                                    .py_0p5()
+                                                    .rounded(theme.radius)
+                                                    .border_1()
+                                                    .border_color(red.opacity(0.4))
+                                                    .bg(red.opacity(0.1))
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(red)
+                                                    .child(Icon::new(LucideIcon::CircleX).xsmall())
+                                                    .child(reason_text),
                                             )
-                                        })
-                                    }),
-                            )
-                            .child(
-                                Button::new(("pr-toggle-rejected", r_idx))
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(
-                                        Icon::new(if is_expanded {
-                                            LucideIcon::ChevronUp
-                                        } else {
-                                            LucideIcon::ChevronDown
-                                        })
-                                        .xsmall(),
+                                            .when_some(comment.phase.clone(), |row, phase| {
+                                                row.child(
+                                                    div()
+                                                        .px_1p5()
+                                                        .py_0p5()
+                                                        .rounded(theme.radius)
+                                                        .bg(theme.secondary)
+                                                        .text_xs()
+                                                        .text_color(theme.muted_foreground)
+                                                        .child(phase),
+                                                )
+                                            })
+                                            .when(is_line, |row| {
+                                                row.when_some(rejected_file, |r, file| {
+                                                    r.child(
+                                                        render_truncated_path(
+                                                            ("pr-rejected-comment-path", r_idx),
+                                                            file,
+                                                            rejected_line,
+                                                            theme.muted_foreground,
+                                                            false,
+                                                            theme,
+                                                        )
+                                                        .max_w(px(280.)),
+                                                    )
+                                                })
+                                            }),
                                     )
-                                    .label(if is_expanded { "Collapse" } else { "Expand" })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if this.expanded_rejected_comments.contains(&toggle_id) {
-                                            this.expanded_rejected_comments.remove(&toggle_id);
-                                        } else {
-                                            this.expanded_rejected_comments
-                                                .insert(toggle_id.clone());
-                                        }
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .when(is_expanded, |card| {
-                        card.child(
-                            v_flex()
-                                .pt_2()
-                                .border_t_1()
-                                .border_color(theme.border)
-                                .gap_2()
-                                .when(has_code_lines, |inner| {
-                                    let lines = comment.code_lines.as_deref().unwrap_or(&[]);
-                                    inner.child(render_code_context_block(lines, theme))
-                                })
-                                .child(
-                                    div().text_sm().text_color(theme.foreground).child(
-                                        MarkdownView::new(md_id, comment.comment.clone())
-                                            .selectable(true),
+                                    .child(
+                                        Button::new(("pr-toggle-rejected", r_idx))
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(
+                                                Icon::new(if is_expanded {
+                                                    LucideIcon::ChevronUp
+                                                } else {
+                                                    LucideIcon::ChevronDown
+                                                })
+                                                .xsmall(),
+                                            )
+                                            .label(if is_expanded { "Collapse" } else { "Expand" })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if this
+                                                    .expanded_rejected_comments
+                                                    .contains(&toggle_id)
+                                                {
+                                                    this.expanded_rejected_comments
+                                                        .remove(&toggle_id);
+                                                } else {
+                                                    this.expanded_rejected_comments
+                                                        .insert(toggle_id.clone());
+                                                }
+                                                cx.notify();
+                                            })),
                                     ),
-                                ),
-                        )
-                    })
-            }))
+                            )
+                            .when(is_expanded, |card| {
+                                card.child(
+                                    v_flex()
+                                        .pt_2()
+                                        .border_t_1()
+                                        .border_color(theme.border)
+                                        .gap_2()
+                                        .when(has_code_lines, |inner| {
+                                            let lines =
+                                                comment.code_lines.as_deref().unwrap_or(&[]);
+                                            inner.child(render_code_context_block(lines, theme))
+                                        })
+                                        .child(
+                                            div().text_sm().text_color(theme.foreground).child(
+                                                MarkdownView::new(md_id, comment.comment.clone())
+                                                    .selectable(true),
+                                            ),
+                                        ),
+                                )
+                            })
+                    }),
+            )
     }
 }
 
@@ -490,46 +488,52 @@ fn render_code_context_block(code_lines: &[CodeContextLine], theme: &Theme) -> A
         .bg(code_bg)
         .overflow_hidden()
         .child(
-            div().w_full().py_1p5().overflow_x_scrollbar().child(
-                v_flex().min_w_full().children(code_lines.iter().map(|line_obj| {
-                    h_flex()
+            div()
+                .w_full()
+                .py_1p5()
+                .overflow_x_scrollbar()
+                .child(
+                    v_flex()
                         .min_w_full()
-                        .items_center()
-                        .py_0p5()
-                        .pr_3()
-                        .pl_1()
-                        .border_l(px(3.))
-                        .border_color(if line_obj.is_target {
-                            target_border
-                        } else {
-                            target_border.opacity(0.0)
-                        })
-                        .when(line_obj.is_target, |row| row.bg(target_bg))
-                        .child(
+                        .children(code_lines.iter().map(|line_obj| {
                             h_flex()
-                                .w(px(40.))
+                                .min_w_full()
+                                .items_center()
+                                .py_0p5()
                                 .pr_3()
-                                .justify_end()
-                                .flex_shrink_0()
-                                .font_family(theme.mono_font_family.clone())
-                                .text_xs()
-                                .text_color(line_num_fg)
-                                .child(line_obj.line.to_string()),
-                        )
-                        .child(
-                            div()
-                                .font_family(theme.mono_font_family.clone())
-                                .text_xs()
-                                .text_color(code_fg)
-                                .whitespace_nowrap()
-                                .child(if line_obj.text.is_empty() {
-                                    " ".to_string()
+                                .pl_1()
+                                .border_l(px(3.))
+                                .border_color(if line_obj.is_target {
+                                    target_border
                                 } else {
-                                    line_obj.text.clone()
-                                }),
-                        )
-                })),
-            ),
+                                    target_border.opacity(0.0)
+                                })
+                                .when(line_obj.is_target, |row| row.bg(target_bg))
+                                .child(
+                                    h_flex()
+                                        .w(px(40.))
+                                        .pr_3()
+                                        .justify_end()
+                                        .flex_shrink_0()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .text_xs()
+                                        .text_color(line_num_fg)
+                                        .child(line_obj.line.to_string()),
+                                )
+                                .child(
+                                    div()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .text_xs()
+                                        .text_color(code_fg)
+                                        .whitespace_nowrap()
+                                        .child(if line_obj.text.is_empty() {
+                                            " ".to_string()
+                                        } else {
+                                            line_obj.text.clone()
+                                        }),
+                                )
+                        })),
+                ),
         )
         .into_any_element()
 }

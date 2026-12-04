@@ -127,7 +127,10 @@ impl SolutionDesignerView {
         }
     }
 
-    pub(super) fn flush_pending_autosave(&mut self, cx: &mut Context<Self>) -> anyhow::Result<bool> {
+    pub(super) fn flush_pending_autosave(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<bool> {
         self.autosave_generation = self.autosave_generation.wrapping_add(1);
         let Some((project_dir, file)) = self
             .active_project
@@ -161,9 +164,7 @@ impl SolutionDesignerView {
                 if let Some(project) = self.active_project.as_mut()
                     && let Err(err) = touch_project_document(project, &file)
                 {
-                    eprintln!(
-                        "Warning: failed to update .stitch.json timestamp for {file}: {err}"
-                    );
+                    eprintln!("Warning: failed to update .stitch.json timestamp for {file}: {err}");
                 }
                 cx.notify();
                 Ok(true)

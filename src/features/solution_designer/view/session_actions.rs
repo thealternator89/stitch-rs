@@ -281,7 +281,10 @@ impl SolutionDesignerView {
         };
         self.push_chat_item(ChatSender::User, feed_text, cx);
         self.dispatch_answer_turn(prompt, true, window, cx);
-        self.set_task(Some("Saving progress and pausing session...".to_string()), cx);
+        self.set_task(
+            Some("Saving progress and pausing session...".to_string()),
+            cx,
+        );
     }
 
     pub(super) fn submit_refinement(&mut self, window: &mut Window, cx: &mut Context<Self>) {

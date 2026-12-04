@@ -5,10 +5,13 @@ use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex,
+};
 use gpui_kit::{
-    AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, hsla, prelude::FluentBuilder as _, px,
+    AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, hsla,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::features::settings::SettingsTab;
@@ -379,10 +382,7 @@ impl SolutionDesignerView {
             cards.push(self.render_project_card(idx, project, theme, green, amber, cx));
         }
 
-        v_flex()
-            .gap_3()
-            .children(cards)
-            .into_any_element()
+        v_flex().gap_3().children(cards).into_any_element()
     }
 
     fn render_project_card(
@@ -562,11 +562,7 @@ impl SolutionDesignerView {
                             .loading(is_deleting_this)
                             .icon(Icon::new(LucideIcon::Trash).small())
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_delete_project_modal(
-                                    proj_for_delete.clone(),
-                                    window,
-                                    cx,
-                                );
+                                this.open_delete_project_modal(proj_for_delete.clone(), window, cx);
                             })),
                     ),
             )

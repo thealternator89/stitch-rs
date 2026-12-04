@@ -2,7 +2,9 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::select::Select;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, h_flex, v_flex,
+};
 use gpui_kit::{
     App, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, hsla,
     prelude::FluentBuilder as _, px,
@@ -206,16 +208,13 @@ impl UsageHistoryView {
                         )
                     }),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(if filtered_count == total_count {
-                        format!("{total_count} session(s)")
-                    } else {
-                        format!("Showing {filtered_count} of {total_count} session(s)")
-                    }),
-            )
+            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                if filtered_count == total_count {
+                    format!("{total_count} session(s)")
+                } else {
+                    format!("Showing {filtered_count} of {total_count} session(s)")
+                },
+            ))
     }
 }
 

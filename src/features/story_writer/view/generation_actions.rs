@@ -6,7 +6,9 @@ use crate::features::story_writer::service::{
     self, StoryGenerationRequest, StoryGenerationStreamEvent,
 };
 use crate::infrastructure::notifications::NotificationService;
-use crate::infrastructure::providers::{build_documentation_provider, build_issue_tracker_provider};
+use crate::infrastructure::providers::{
+    build_documentation_provider, build_issue_tracker_provider,
+};
 use crate::infrastructure::runtime::spawn_tokio;
 use crate::types::{StoryData, TicketData};
 use crate::ui::components::open_timeout_modal;
@@ -45,9 +47,8 @@ impl StoryWriterView {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
         else {
-            self.validation_error = Some(
-                "Please search for a parent Feature or enter a Feature ID.".to_string(),
-            );
+            self.validation_error =
+                Some("Please search for a parent Feature or enter a Feature ID.".to_string());
             cx.notify();
             return;
         };
@@ -78,7 +79,8 @@ impl StoryWriterView {
         let page_gen = self.page_fetch_gen;
         let feature_gen = self.feature_fetch_gen;
 
-        self.page_search.update(cx, |input, cx| input.set_disabled(true, cx));
+        self.page_search
+            .update(cx, |input, cx| input.set_disabled(true, cx));
         self.feature_search
             .update(cx, |input, cx| input.set_disabled(true, cx));
 
@@ -299,12 +301,7 @@ impl StoryWriterView {
             .detach();
     }
 
-    fn finish_generation_ui(
-        &mut self,
-        page_gen: u64,
-        feature_gen: u64,
-        cx: &mut Context<Self>,
-    ) {
+    fn finish_generation_ui(&mut self, page_gen: u64, feature_gen: u64, cx: &mut Context<Self>) {
         self.active_handle = None;
         self.is_generating = false;
         if self.page_fetch_gen == page_gen {
@@ -313,7 +310,8 @@ impl StoryWriterView {
         if self.feature_fetch_gen == feature_gen {
             self.fetching_feature = false;
         }
-        self.page_search.update(cx, |input, cx| input.set_disabled(false, cx));
+        self.page_search
+            .update(cx, |input, cx| input.set_disabled(false, cx));
         self.feature_search
             .update(cx, |input, cx| input.set_disabled(false, cx));
         self.app_state.update(cx, |state, cx| {
@@ -357,7 +355,12 @@ impl StoryWriterView {
         }
     }
 
-    pub(super) fn start_edit(&mut self, card_id: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_edit(
+        &mut self,
+        card_id: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(item) = self.stories.iter_mut().find(|s| s.id == card_id) else {
             return;
         };

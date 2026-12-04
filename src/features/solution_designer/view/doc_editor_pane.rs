@@ -135,7 +135,11 @@ impl SolutionDesignerView {
                     .min_w_0()
                     .items_center()
                     .gap_2()
-                    .child(Icon::new(LucideIcon::FileText).small().text_color(theme.primary))
+                    .child(
+                        Icon::new(LucideIcon::FileText)
+                            .small()
+                            .text_color(theme.primary),
+                    )
                     .child(
                         div()
                             .text_sm()
@@ -268,9 +272,11 @@ impl SolutionDesignerView {
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .on_action(cx.listener(|this, _: &AttachSelectionToRefine, window, cx| {
-                            this.attach_editor_selection_to_refine(window, cx);
-                        }))
+                        .on_action(
+                            cx.listener(|this, _: &AttachSelectionToRefine, window, cx| {
+                                this.attach_editor_selection_to_refine(window, cx);
+                            }),
+                        )
                         .child(
                             Editor::new(&self.doc_editor)
                                 .h(relative(1.0))
@@ -298,11 +304,7 @@ impl SolutionDesignerView {
                                         Box::new(EditorCut),
                                     )
                                     .menu_with_disabled("Copy", !has_sel, Box::new(EditorCopy))
-                                    .menu_with_disabled(
-                                        "Paste",
-                                        !editable,
-                                        Box::new(EditorPaste),
-                                    )
+                                    .menu_with_disabled("Paste", !editable, Box::new(EditorPaste))
                                     .separator()
                                     .menu("Select All", Box::new(EditorSelectAll))
                                 }),

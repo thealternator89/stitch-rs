@@ -429,10 +429,7 @@ pub struct CopilotUsage {
 }
 
 /// Looks up the catalog billing multiplier for `model_id` (matching by ID or display name).
-pub fn lookup_model_billing_multiplier(
-    models: &[CopilotModelInfo],
-    model_id: &str,
-) -> Option<f64> {
+pub fn lookup_model_billing_multiplier(models: &[CopilotModelInfo], model_id: &str) -> Option<f64> {
     let trimmed = model_id.trim();
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
         return None;
@@ -833,9 +830,10 @@ pub fn resolve_effective_parallelism(
     }
     let limit = max_parallelism_limit(cpu_count);
     if let Some(val) = preferred.or(settings_limit)
-        && (1..=limit).contains(&val) {
-            return val;
-        }
+        && (1..=limit).contains(&val)
+    {
+        return val;
+    }
     default_parallelism(cpu_count)
 }
 
@@ -908,7 +906,10 @@ mod tests {
             lookup_model_billing_multiplier(&models, "MAI Code Flash"),
             Some(0.25)
         );
-        assert_eq!(lookup_model_billing_multiplier(&models, "gpt-4.1"), Some(0.0));
+        assert_eq!(
+            lookup_model_billing_multiplier(&models, "gpt-4.1"),
+            Some(0.0)
+        );
         assert_eq!(lookup_model_billing_multiplier(&models, "auto"), None);
         assert_eq!(lookup_model_billing_multiplier(&models, ""), None);
         assert_eq!(
@@ -948,24 +949,25 @@ mod tests {
 
     #[test]
     fn target_line_length_extracts_utf16_len_for_matching_line_comment() {
-        let make_comment = |comment_type: ReviewCommentType,
-                            line: Option<usize>,
-                            code_lines: Option<Vec<CodeContextLine>>| ReviewComment {
-            id: "c1".to_string(),
-            comment_type,
-            file: Some("src/lib.rs".to_string()),
-            line,
-            context: Some(1),
-            comment: "Check this".to_string(),
-            phase: None,
-            phase_id: None,
-            code_lines,
-            posted: false,
-            status: None,
-            reason: None,
-            thread_id: None,
-            merged_from_indices: None,
-        };
+        let make_comment =
+            |comment_type: ReviewCommentType,
+             line: Option<usize>,
+             code_lines: Option<Vec<CodeContextLine>>| ReviewComment {
+                id: "c1".to_string(),
+                comment_type,
+                file: Some("src/lib.rs".to_string()),
+                line,
+                context: Some(1),
+                comment: "Check this".to_string(),
+                phase: None,
+                phase_id: None,
+                code_lines,
+                posted: false,
+                status: None,
+                reason: None,
+                thread_id: None,
+                merged_from_indices: None,
+            };
 
         let ctx = vec![
             CodeContextLine {

@@ -22,7 +22,10 @@ pub fn compute_kpi_summary(sessions: &[DbSession]) -> HistoryKpiSummary {
     let total_runs = sessions.len();
     let total_input_tokens: u64 = sessions.iter().map(DbSession::total_input_tokens).sum();
     let total_output_tokens: u64 = sessions.iter().map(DbSession::total_output_tokens).sum();
-    let total_cached_tokens: u64 = sessions.iter().map(DbSession::total_cache_read_tokens).sum();
+    let total_cached_tokens: u64 = sessions
+        .iter()
+        .map(DbSession::total_cache_read_tokens)
+        .sum();
     let cache_savings_pct = cache_percentage(total_cached_tokens, total_input_tokens);
     HistoryKpiSummary {
         total_runs,

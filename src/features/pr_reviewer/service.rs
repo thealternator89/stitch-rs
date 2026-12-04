@@ -156,19 +156,20 @@ pub enum ParsedReviewLine {
 /// Verifies `selected` is inside a Git repository and normalizes it to the repository top-level root.
 pub async fn verify_repo_path(git: &GitService, selected: &Path) -> VerifiedRepoPath {
     if git.check_git_repo(selected).await
-        && let Ok(root) = git.get_repo_root(selected).await {
-            let differs = match (
-                std::fs::canonicalize(selected),
-                std::fs::canonicalize(&root),
-            ) {
-                (Ok(canon_sel), Ok(canon_root)) => canon_sel != canon_root,
-                _ => selected != root,
-            };
-            return VerifiedRepoPath {
-                path: root,
-                was_modified: differs,
-            };
-        }
+        && let Ok(root) = git.get_repo_root(selected).await
+    {
+        let differs = match (
+            std::fs::canonicalize(selected),
+            std::fs::canonicalize(&root),
+        ) {
+            (Ok(canon_sel), Ok(canon_root)) => canon_sel != canon_root,
+            _ => selected != root,
+        };
+        return VerifiedRepoPath {
+            path: root,
+            was_modified: differs,
+        };
+    }
     VerifiedRepoPath {
         path: selected.to_path_buf(),
         was_modified: false,
@@ -226,13 +227,15 @@ pub fn filter_phase_files(
         .filter(|file| {
             let normalized = file.path.replace('\\', "/");
             if let Some(ref inc) = include_set
-                && !inc.is_match(&normalized) {
-                    return false;
-                }
+                && !inc.is_match(&normalized)
+            {
+                return false;
+            }
             if let Some(ref exc) = exclude_set
-                && exc.is_match(&normalized) {
-                    return false;
-                }
+                && exc.is_match(&normalized)
+            {
+                return false;
+            }
             true
         })
         .cloned()
@@ -536,14 +539,13 @@ pub fn apply_critic_decisions(
                     if !is_general
                         && let (Some(repo), Some(tf), Some(tl)) =
                             (effective_repo_path, target_file.as_deref(), target_line)
-                            && (target_file != original.file || target_line != original.line) {
-                                let ctx_size = original.context.unwrap_or(5);
-                                if let Some(extracted) =
-                                    extract_file_context(repo, tf, tl, ctx_size)
-                                {
-                                    code_lines = Some(extracted);
-                                }
-                            }
+                        && (target_file != original.file || target_line != original.line)
+                    {
+                        let ctx_size = original.context.unwrap_or(5);
+                        if let Some(extracted) = extract_file_context(repo, tf, tl, ctx_size) {
+                            code_lines = Some(extracted);
+                        }
+                    }
 
                     critiqued.push(ReviewComment {
                         id: next_id(),
@@ -660,12 +662,13 @@ pub fn apply_critic_decisions(
                 if !is_general
                     && let (Some(repo), Some(tf), Some(tl)) =
                         (effective_repo_path, target_file.as_deref(), target_line)
-                        && (target_file != first.file || target_line != first.line) {
-                            let ctx_size = first.context.unwrap_or(5);
-                            if let Some(extracted) = extract_file_context(repo, tf, tl, ctx_size) {
-                                code_lines = Some(extracted);
-                            }
-                        }
+                    && (target_file != first.file || target_line != first.line)
+                {
+                    let ctx_size = first.context.unwrap_or(5);
+                    if let Some(extracted) = extract_file_context(repo, tf, tl, ctx_size) {
+                        code_lines = Some(extracted);
+                    }
+                }
 
                 critiqued.push(ReviewComment {
                     id: next_id(),
@@ -774,14 +777,18 @@ pub(crate) fn pr_lookup_identifier<'a>(
     pr: &'a PrMetadata,
     explicit_pr_url_or_id: Option<&'a str>,
 ) -> &'a str {
-    if let Some(explicit) = explicit_pr_url_or_id.map(str::trim).filter(|s| !s.is_empty())
-        && provider.parse_pr_url(explicit).is_some() {
-            return explicit;
-        }
+    if let Some(explicit) = explicit_pr_url_or_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        && provider.parse_pr_url(explicit).is_some()
+    {
+        return explicit;
+    }
     if let Some(url) = pr.url.as_deref().map(str::trim).filter(|s| !s.is_empty())
-        && provider.parse_pr_url(url).is_some() {
-            return url;
-        }
+        && provider.parse_pr_url(url).is_some()
+    {
+        return url;
+    }
     let id = pr.id.trim();
     if !id.is_empty() {
         return id;
@@ -823,9 +830,7 @@ fn resolve_model_display_name(raw_model: &str, available_models: &[CopilotModelI
     }
     available_models
         .iter()
-        .find(|m| {
-            m.id.eq_ignore_ascii_case(trimmed) || m.name.eq_ignore_ascii_case(trimmed)
-        })
+        .find(|m| m.id.eq_ignore_ascii_case(trimmed) || m.name.eq_ignore_ascii_case(trimmed))
         .map(|m| m.name.clone())
         .unwrap_or_else(|| trimmed.to_string())
 }
@@ -897,20 +902,18 @@ impl PrReviewerService {
             .unwrap_or_else(|_| repo_path.to_path_buf());
         let repo_key = canonical_or_raw(&repo_root);
 
-        if let Some(expected) = expected_repo_name
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(expected) = expected_repo_name.map(str::trim).filter(|s| !s.is_empty()) {
             on_status("Checking repository remote...".to_string());
             if let (Some(provider), Some(remote_url)) =
                 (code_provider, self.git.get_remote_url(&repo_root).await)
                 && let Some(parsed_remote) = provider.parse_remote_url(&remote_url)
-                    && !parsed_remote.repo_name.eq_ignore_ascii_case(expected) {
-                        return Err(CheckoutError::Other(format!(
-                            "The selected repository \"{}\" does not match the Pull Request repository \"{}\".",
-                            parsed_remote.repo_name, expected
-                        )));
-                    }
+                && !parsed_remote.repo_name.eq_ignore_ascii_case(expected)
+            {
+                return Err(CheckoutError::Other(format!(
+                    "The selected repository \"{}\" does not match the Pull Request repository \"{}\".",
+                    parsed_remote.repo_name, expected
+                )));
+            }
         }
 
         // Restore any previously checked-out ref or remove any stale worktree for this repo first.
@@ -923,68 +926,69 @@ impl PrReviewerService {
         }
 
         if settings.git_worktree_enabled
-            && let Some(base_dir) = settings.git_worktree_base_dir.clone() {
-                if !base_dir.exists() {
-                    std::fs::create_dir_all(&base_dir).map_err(|err| {
-                        CheckoutError::Other(format!(
-                            "Failed to create Git worktree base directory {}: {err}",
-                            base_dir.display()
-                        ))
-                    })?;
-                }
-
-                on_status(format!("Fetching PR #{pr_number} from origin..."));
-                let commit_sha = self
-                    .git
-                    .fetch_pr(&repo_root, pr_number)
-                    .await
-                    .map_err(|err| CheckoutError::Other(err.to_string()))?;
-
-                if is_cancelled() {
-                    return Err(CheckoutError::Cancelled);
-                }
-
-                let repo_slug = expected_repo_name
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(|name| GitService::sanitize_name(name, "repo"))
-                    .unwrap_or_else(|| GitService::sanitize_repo_name(&repo_root));
-
-                let worktree_name = format!("{repo_slug}_pr_{pr_number}");
-                let worktree_path = base_dir.join(worktree_name);
-
-                on_status("Creating temporary Git worktree...".to_string());
-                self.git
-                    .add_worktree(&repo_root, &worktree_path, &commit_sha)
-                    .await
-                    .map_err(|err| CheckoutError::Other(err.to_string()))?;
-
-                {
-                    let mut map = self.active_worktrees.lock().await;
-                    map.insert(repo_key, worktree_path.clone());
-                }
-
-                if is_cancelled() {
-                    let _ = self.cleanup_checkout(&repo_root).await;
-                    return Err(CheckoutError::Cancelled);
-                }
-
-                on_status("Computing changed files...".to_string());
-                let diff_files = match self.git.get_diff_files(&worktree_path, target_branch).await {
-                    Ok(files) => files,
-                    Err(err) => {
-                        let _ = self.cleanup_checkout(&repo_root).await;
-                        return Err(CheckoutError::Other(err.to_string()));
-                    }
-                };
-
-                return Ok(CheckoutResult {
-                    commit_sha,
-                    effective_repo_path: worktree_path,
-                    diff_files,
-                    using_worktree: true,
-                });
+            && let Some(base_dir) = settings.git_worktree_base_dir.clone()
+        {
+            if !base_dir.exists() {
+                std::fs::create_dir_all(&base_dir).map_err(|err| {
+                    CheckoutError::Other(format!(
+                        "Failed to create Git worktree base directory {}: {err}",
+                        base_dir.display()
+                    ))
+                })?;
             }
+
+            on_status(format!("Fetching PR #{pr_number} from origin..."));
+            let commit_sha = self
+                .git
+                .fetch_pr(&repo_root, pr_number)
+                .await
+                .map_err(|err| CheckoutError::Other(err.to_string()))?;
+
+            if is_cancelled() {
+                return Err(CheckoutError::Cancelled);
+            }
+
+            let repo_slug = expected_repo_name
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|name| GitService::sanitize_name(name, "repo"))
+                .unwrap_or_else(|| GitService::sanitize_repo_name(&repo_root));
+
+            let worktree_name = format!("{repo_slug}_pr_{pr_number}");
+            let worktree_path = base_dir.join(worktree_name);
+
+            on_status("Creating temporary Git worktree...".to_string());
+            self.git
+                .add_worktree(&repo_root, &worktree_path, &commit_sha)
+                .await
+                .map_err(|err| CheckoutError::Other(err.to_string()))?;
+
+            {
+                let mut map = self.active_worktrees.lock().await;
+                map.insert(repo_key, worktree_path.clone());
+            }
+
+            if is_cancelled() {
+                let _ = self.cleanup_checkout(&repo_root).await;
+                return Err(CheckoutError::Cancelled);
+            }
+
+            on_status("Computing changed files...".to_string());
+            let diff_files = match self.git.get_diff_files(&worktree_path, target_branch).await {
+                Ok(files) => files,
+                Err(err) => {
+                    let _ = self.cleanup_checkout(&repo_root).await;
+                    return Err(CheckoutError::Other(err.to_string()));
+                }
+            };
+
+            return Ok(CheckoutResult {
+                commit_sha,
+                effective_repo_path: worktree_path,
+                diff_files,
+                using_worktree: true,
+            });
+        }
 
         on_status("Checking working tree status...".to_string());
         if self.git.has_uncommitted_changes(&repo_root).await {
@@ -1065,12 +1069,13 @@ impl PrReviewerService {
                 .or_else(|| map.remove(&repo_root))
         };
         if let Some(original_ref) = prev_ref
-            && let Err(err) = self.git.restore_ref(&repo_root, &original_ref).await {
-                // Re-insert so the user can retry restoring once changes are cleaned up.
-                let mut map = self.active_checkouts.lock().await;
-                map.insert(repo_key, original_ref);
-                return Err(err);
-            }
+            && let Err(err) = self.git.restore_ref(&repo_root, &original_ref).await
+        {
+            // Re-insert so the user can retry restoring once changes are cleaned up.
+            let mut map = self.active_checkouts.lock().await;
+            map.insert(repo_key, original_ref);
+            return Err(err);
+        }
 
         Ok(())
     }
@@ -1624,14 +1629,15 @@ impl PrReviewerService {
                     .map(str::trim)
                     .filter(|s| !s.is_empty()),
                 request.line.filter(|&l| l >= 1),
-            ) {
-                let effective_repo = self.effective_repo_path(repo_path).await;
-                if let Some(disk_len) = extract_file_line_length(&effective_repo, file, line) {
-                    let mut cloned = request.clone();
-                    cloned.line_length = Some(disk_len);
-                    enriched_request = Some(cloned);
-                }
+            )
+        {
+            let effective_repo = self.effective_repo_path(repo_path).await;
+            if let Some(disk_len) = extract_file_line_length(&effective_repo, file, line) {
+                let mut cloned = request.clone();
+                cloned.line_length = Some(disk_len);
+                enriched_request = Some(cloned);
             }
+        }
 
         let effective_request = enriched_request.as_ref().unwrap_or(request);
         provider
@@ -1765,20 +1771,18 @@ impl PrReviewerService {
         };
 
         let mut decision_lines: Vec<String> = Vec::new();
-        let stream_res = CopilotService::send_and_collect_stream(
-            &session,
-            &prompt,
-            cancel_rx,
-            |event| match event {
-                StreamEvent::Status(status) => {
-                    let _ = tx.send(PrCriticStreamEvent::Status(status));
+        let stream_res =
+            CopilotService::send_and_collect_stream(&session, &prompt, cancel_rx, |event| {
+                match event {
+                    StreamEvent::Status(status) => {
+                        let _ = tx.send(PrCriticStreamEvent::Status(status));
+                    }
+                    StreamEvent::JsonLine(line) => {
+                        decision_lines.push(line);
+                    }
                 }
-                StreamEvent::JsonLine(line) => {
-                    decision_lines.push(line);
-                }
-            },
-        )
-        .await;
+            })
+            .await;
 
         let _ = session.disconnect().await;
 
@@ -1791,11 +1795,8 @@ impl PrReviewerService {
                 );
                 let raw_model = usage.model.clone().unwrap_or(resolved_model);
                 let display_model = resolve_model_display_name(&raw_model, &req.available_models);
-                let multiplier = resolve_billing_multiplier(
-                    &req.available_models,
-                    &raw_model,
-                    usage.multiplier,
-                );
+                let multiplier =
+                    resolve_billing_multiplier(&req.available_models, &raw_model, usage.multiplier);
                 usage.phases = Some(vec![PhaseUsage {
                     phase_title: "Critic".to_string(),
                     model: display_model,
@@ -1891,10 +1892,7 @@ mod tests {
             let git = GitService::new();
             let verified_sub = verify_repo_path(&git, &sub).await;
             assert!(verified_sub.was_modified);
-            assert_eq!(
-                canonical_or_raw(&verified_sub.path),
-                canonical_or_raw(&tmp)
-            );
+            assert_eq!(canonical_or_raw(&verified_sub.path), canonical_or_raw(&tmp));
 
             let verified_root = verify_repo_path(&git, &verified_sub.path).await;
             assert!(!verified_root.was_modified);
@@ -2118,7 +2116,11 @@ mod tests {
         assert_eq!(out[1].comment, "Edited and relocated");
         assert_eq!(out[1].line, Some(3));
         let relocated_ctx = out[1].code_lines.as_ref().expect("relocated context");
-        assert!(relocated_ctx.iter().any(|l| l.line == 3 && l.is_target && l.text == "fn three() {}"));
+        assert!(
+            relocated_ctx
+                .iter()
+                .any(|l| l.line == 3 && l.is_target && l.text == "fn three() {}")
+        );
 
         // 3: Rejected with terse reason
         assert_eq!(out[2].status, Some(ReviewCommentStatus::Rejected));
@@ -2130,7 +2132,11 @@ mod tests {
         assert_eq!(out[3].line, Some(4));
         assert_eq!(out[3].merged_from_indices, Some(vec![3, 4]));
         let merged_ctx = out[3].code_lines.as_ref().expect("merged context");
-        assert!(merged_ctx.iter().any(|l| l.line == 4 && l.is_target && l.text == "fn four() {}"));
+        assert!(
+            merged_ctx
+                .iter()
+                .any(|l| l.line == 4 && l.is_target && l.text == "fn four() {}")
+        );
 
         // 6: Reply to thread #889
         assert_eq!(out[4].status, Some(ReviewCommentStatus::Reply));
@@ -2188,7 +2194,16 @@ mod tests {
             // 1. Pre-cancelled returns Cancelled immediately.
             let (_tx, rx) = watch::channel(true);
             let res = service
-                .checkout_pr_with_progress(&dirty_repo, 1, "main", None, None, &settings, Some(rx), |_| {})
+                .checkout_pr_with_progress(
+                    &dirty_repo,
+                    1,
+                    "main",
+                    None,
+                    None,
+                    &settings,
+                    Some(rx),
+                    |_| {},
+                )
                 .await;
             assert!(matches!(res, Err(CheckoutError::Cancelled)));
 
@@ -2316,9 +2331,7 @@ mod tests {
         );
         let pr_with_dev_url = PrMetadata {
             id: "42".to_string(),
-            url: Some(
-                "https://dev.azure.com/acme/Core/_git/repo/pullrequest/42".to_string(),
-            ),
+            url: Some("https://dev.azure.com/acme/Core/_git/repo/pullrequest/42".to_string()),
             ..Default::default()
         };
         assert_eq!(
@@ -2326,8 +2339,7 @@ mod tests {
             "https://dev.azure.com/acme/Core/_git/repo/pullrequest/42"
         );
 
-        let explicit_cross_proj =
-            "https://dev.azure.com/acme/OtherProj/_git/repo/pullrequest/42";
+        let explicit_cross_proj = "https://dev.azure.com/acme/OtherProj/_git/repo/pullrequest/42";
         assert_eq!(
             pr_lookup_identifier(&ado, &pr_with_dev_url, Some(explicit_cross_proj)),
             explicit_cross_proj
@@ -2335,7 +2347,9 @@ mod tests {
 
         let pr_onprem = PrMetadata {
             id: "77".to_string(),
-            url: Some("https://ado.internal.corp/tfs/Coll/Proj/_git/repo/pullrequest/77".to_string()),
+            url: Some(
+                "https://ado.internal.corp/tfs/Coll/Proj/_git/repo/pullrequest/77".to_string(),
+            ),
             ..Default::default()
         };
         assert_eq!(pr_lookup_identifier(&ado, &pr_onprem, None), "77");
@@ -2357,9 +2371,7 @@ mod tests {
         let cached_pr = PrMetadata {
             id: "42".to_string(),
             description: "Truncated...".to_string(),
-            url: Some(
-                "https://dev.azure.com/acme/Core/_git/repo/pullrequest/42".to_string(),
-            ),
+            url: Some("https://dev.azure.com/acme/Core/_git/repo/pullrequest/42".to_string()),
             ..Default::default()
         };
 

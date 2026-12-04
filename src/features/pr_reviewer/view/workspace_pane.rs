@@ -27,9 +27,8 @@ impl PrReviewerView {
         } else {
             LucideIcon::ChevronDown
         };
-        let needs_recovery_cleanup = !self.is_reviewing
-            && session.checkout.is_some()
-            && !session.checkout_cleaned_up;
+        let needs_recovery_cleanup =
+            !self.is_reviewing && session.checkout.is_some() && !session.checkout_cleaned_up;
 
         v_flex()
             .size_full()
@@ -149,13 +148,15 @@ impl PrReviewerView {
                                                                     amber
                                                                 },
                                                             )
-                                                            .child(if session.checkout_cleaned_up {
-                                                                "Checkout Cleaned"
-                                                            } else if checkout.using_worktree {
-                                                                "Worktree"
-                                                            } else {
-                                                                "Local Checkout"
-                                                            }),
+                                                            .child(
+                                                                if session.checkout_cleaned_up {
+                                                                    "Checkout Cleaned"
+                                                                } else if checkout.using_worktree {
+                                                                    "Worktree"
+                                                                } else {
+                                                                    "Local Checkout"
+                                                                },
+                                                            ),
                                                     )
                                                     .into_any_element()
                                             } else {
@@ -170,7 +171,11 @@ impl PrReviewerView {
                                                     .bg(theme.primary.opacity(0.08))
                                                     .text_xs()
                                                     .text_color(theme.primary)
-                                                    .child(Spinner::new().xsmall().color(theme.primary))
+                                                    .child(
+                                                        Spinner::new()
+                                                            .xsmall()
+                                                            .color(theme.primary),
+                                                    )
                                                     .child("Preparing repository...")
                                                     .into_any_element()
                                             }),
@@ -297,10 +302,7 @@ impl PrReviewerView {
                                                         .font_family(theme.mono_font_family.clone())
                                                         .text_color(theme.foreground)
                                                         .child(
-                                                            session
-                                                                .repo_path
-                                                                .display()
-                                                                .to_string(),
+                                                            session.repo_path.display().to_string(),
                                                         ),
                                                 ),
                                         )

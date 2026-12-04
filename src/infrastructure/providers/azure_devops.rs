@@ -69,8 +69,9 @@ impl AzureDevOpsClient {
         query_pairs: &[(&str, &str)],
     ) -> anyhow::Result<Url> {
         let base = self.validate_credentials()?;
-        let mut url = Url::parse(&base)
-            .map_err(|err| anyhow::anyhow!("Invalid Azure DevOps Organization URL '{base}': {err}"))?;
+        let mut url = Url::parse(&base).map_err(|err| {
+            anyhow::anyhow!("Invalid Azure DevOps Organization URL '{base}': {err}")
+        })?;
         {
             let mut path_segments = url.path_segments_mut().map_err(|()| {
                 anyhow::anyhow!("Azure DevOps Organization URL cannot be a base URL: '{base}'")
@@ -211,11 +212,7 @@ impl IssueTrackerProvider for AzureDevOpsClient {
         }
 
         if !ids.is_empty() {
-            let csv = ids
-                .iter()
-                .map(u64::to_string)
-                .collect::<Vec<_>>()
-                .join(",");
+            let csv = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
             let batch_url = self.build_api_url(
                 &["_apis", "wit", "workitems"],
                 &[
@@ -299,7 +296,8 @@ impl IssueTrackerProvider for AzureDevOpsClient {
 
         let patch = build_create_work_item_patch(data, parent_url, edited);
         let type_segment = format!("${clean_type}");
-        let url = self.build_api_url(&[project, "_apis", "wit", "workitems", &type_segment], &[])?;
+        let url =
+            self.build_api_url(&[project, "_apis", "wit", "workitems", &type_segment], &[])?;
         let body_bytes = serde_json::to_vec(&patch)?;
 
         let response = self
@@ -515,15 +513,17 @@ fn percent_decode(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len()
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
             && let (Some(h), Some(l)) = (
                 (bytes[i + 1] as char).to_digit(16),
                 (bytes[i + 2] as char).to_digit(16),
-            ) {
-                out.push(((h << 4) | l) as u8);
-                i += 3;
-                continue;
-            }
+            )
+        {
+            out.push(((h << 4) | l) as u8);
+            i += 3;
+            continue;
+        }
         out.push(bytes[i]);
         i += 1;
     }
@@ -586,29 +586,30 @@ pub(crate) fn build_ado_pr_thread_payload(comment: &PostPrCommentRequest) -> ser
                 .map(str::trim)
                 .filter(|s| !s.is_empty()),
             comment.line.filter(|&l| l >= 1),
-        ) {
-            let normalized = raw_file.replace('\\', "/");
-            let formatted_path = if normalized.starts_with('/') {
-                normalized
-            } else {
-                format!("/{normalized}")
-            };
-            let (end_line, end_offset) = match comment.line_length {
-                Some(len) => (line, len.saturating_add(1)),
-                None => (line.saturating_add(1), 1),
-            };
-            thread["threadContext"] = json!({
-                "filePath": formatted_path,
-                "rightFileStart": {
-                    "line": line,
-                    "offset": 1
-                },
-                "rightFileEnd": {
-                    "line": end_line,
-                    "offset": end_offset
-                }
-            });
-        }
+        )
+    {
+        let normalized = raw_file.replace('\\', "/");
+        let formatted_path = if normalized.starts_with('/') {
+            normalized
+        } else {
+            format!("/{normalized}")
+        };
+        let (end_line, end_offset) = match comment.line_length {
+            Some(len) => (line, len.saturating_add(1)),
+            None => (line.saturating_add(1), 1),
+        };
+        thread["threadContext"] = json!({
+            "filePath": formatted_path,
+            "rightFileStart": {
+                "line": line,
+                "offset": 1
+            },
+            "rightFileEnd": {
+                "line": end_line,
+                "offset": end_offset
+            }
+        });
+    }
 
     thread
 }
@@ -656,7 +657,9 @@ impl AzureDevOpsCodeReviewClient {
             .and_then(|u| u.id)
             .map(|id| id.trim().to_string())
             .filter(|id| !id.is_empty())
-            .ok_or_else(|| anyhow::anyhow!("Could not resolve current authenticated Azure DevOps user ID."))
+            .ok_or_else(|| {
+                anyhow::anyhow!("Could not resolve current authenticated Azure DevOps user ID.")
+            })
     }
 
     fn map_pr_to_metadata(org_url: &str, project: &str, pr: AdoPullRequest) -> PrMetadata {
@@ -801,28 +804,29 @@ impl CodeReviewProvider for AzureDevOpsCodeReviewClient {
                 });
             }
         } else if let Some(org_prefix) = host.strip_suffix(".visualstudio.com")
-            && !org_prefix.is_empty() {
-                let segs = if raw_segments
-                    .first()
-                    .is_some_and(|s| s.eq_ignore_ascii_case("defaultcollection"))
-                {
-                    &raw_segments[1..]
-                } else {
-                    &raw_segments[..]
-                };
-                if segs.len() >= 5
-                    && segs[1].eq_ignore_ascii_case("_git")
-                    && segs[3].eq_ignore_ascii_case("pullrequest")
-                {
-                    let pr_number = segs[4].parse::<u64>().ok()?;
-                    return Some(ParsedPrUrl {
-                        org: org_prefix.to_string(),
-                        project: segs[0].clone(),
-                        repo_name: segs[2].clone(),
-                        pr_number,
-                    });
-                }
+            && !org_prefix.is_empty()
+        {
+            let segs = if raw_segments
+                .first()
+                .is_some_and(|s| s.eq_ignore_ascii_case("defaultcollection"))
+            {
+                &raw_segments[1..]
+            } else {
+                &raw_segments[..]
+            };
+            if segs.len() >= 5
+                && segs[1].eq_ignore_ascii_case("_git")
+                && segs[3].eq_ignore_ascii_case("pullrequest")
+            {
+                let pr_number = segs[4].parse::<u64>().ok()?;
+                return Some(ParsedPrUrl {
+                    org: org_prefix.to_string(),
+                    project: segs[0].clone(),
+                    repo_name: segs[2].clone(),
+                    pr_number,
+                });
             }
+        }
 
         None
     }
@@ -863,23 +867,24 @@ impl CodeReviewProvider for AzureDevOpsCodeReviewClient {
                 });
             }
         } else if let Some(org_prefix) = host.strip_suffix(".visualstudio.com")
-            && !org_prefix.is_empty() {
-                let segs = if raw_segments
-                    .first()
-                    .is_some_and(|s| s.eq_ignore_ascii_case("defaultcollection"))
-                {
-                    &raw_segments[1..]
-                } else {
-                    &raw_segments[..]
-                };
-                if segs.len() >= 3 && segs[1].eq_ignore_ascii_case("_git") {
-                    return Some(ParsedRemoteUrl {
-                        org: org_prefix.to_string(),
-                        project: segs[0].clone(),
-                        repo_name: strip_git_suffix(&segs[2]),
-                    });
-                }
+            && !org_prefix.is_empty()
+        {
+            let segs = if raw_segments
+                .first()
+                .is_some_and(|s| s.eq_ignore_ascii_case("defaultcollection"))
+            {
+                &raw_segments[1..]
+            } else {
+                &raw_segments[..]
+            };
+            if segs.len() >= 3 && segs[1].eq_ignore_ascii_case("_git") {
+                return Some(ParsedRemoteUrl {
+                    org: org_prefix.to_string(),
+                    project: segs[0].clone(),
+                    repo_name: strip_git_suffix(&segs[2]),
+                });
             }
+        }
 
         None
     }
@@ -937,18 +942,11 @@ impl CodeReviewProvider for AzureDevOpsCodeReviewClient {
             PrSearchType::All => {}
         }
 
-        let query_refs: Vec<(&str, &str)> = query_pairs
-            .iter()
-            .map(|(k, v)| (*k, v.as_str()))
-            .collect();
+        let query_refs: Vec<(&str, &str)> =
+            query_pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let url = build_ado_api_url(
             &org_url,
-            &[
-                self.default_project.trim(),
-                "_apis",
-                "git",
-                "pullrequests",
-            ],
+            &[self.default_project.trim(), "_apis", "git", "pullrequests"],
             &query_refs,
             true,
         )?;
@@ -1045,7 +1043,9 @@ impl CodeReviewProvider for AzureDevOpsCodeReviewClient {
         let (org, project, pr_number) = self.resolve_org_project_pr(pr_url_or_id, remote_url)?;
         let org_url = AzureDevOpsClient::normalize_org_url(&org);
         let project_trimmed = project.trim();
-        let pr_details = self.fetch_pr_raw(&org_url, project_trimmed, pr_number).await?;
+        let pr_details = self
+            .fetch_pr_raw(&org_url, project_trimmed, pr_number)
+            .await?;
         let repo_id = pr_details
             .repository
             .as_ref()
@@ -1521,7 +1521,10 @@ mod tests {
         let desc = patch[1]["value"].as_str().unwrap();
         assert!(desc.starts_with("As a user..."));
         assert!(desc.contains("> Generated with "));
-        assert_eq!(patch[2]["path"], "/multilineFieldsFormat/System.Description");
+        assert_eq!(
+            patch[2]["path"],
+            "/multilineFieldsFormat/System.Description"
+        );
         assert_eq!(patch[2]["value"], "Markdown");
         assert_eq!(patch[3]["path"], "/relations/-");
         assert_eq!(
@@ -1559,7 +1562,13 @@ mod tests {
         let client = AzureDevOpsClient::new("my-org", "pat");
         let url = client
             .build_api_url(
-                &["My Project", "_apis", "wit", "workitems", "$Product Backlog Item"],
+                &[
+                    "My Project",
+                    "_apis",
+                    "wit",
+                    "workitems",
+                    "$Product Backlog Item",
+                ],
                 &[],
             )
             .expect("url");
@@ -1600,14 +1609,20 @@ mod tests {
         assert_eq!(parsed_dev.pr_number, 42);
 
         let parsed_vs = client
-            .parse_pr_url("https://acme.visualstudio.com/DefaultCollection/Platform/_git/api/pullrequest/99")
+            .parse_pr_url(
+                "https://acme.visualstudio.com/DefaultCollection/Platform/_git/api/pullrequest/99",
+            )
             .expect("visualstudio.com PR URL");
         assert_eq!(parsed_vs.org, "acme");
         assert_eq!(parsed_vs.project, "Platform");
         assert_eq!(parsed_vs.repo_name, "api");
         assert_eq!(parsed_vs.pr_number, 99);
 
-        assert!(client.parse_pr_url("https://example.com/not-a-pr").is_none());
+        assert!(
+            client
+                .parse_pr_url("https://example.com/not-a-pr")
+                .is_none()
+        );
 
         let remote_https = client
             .parse_remote_url("https://user@dev.azure.com/acme/Platform/_git/service.git")
@@ -1703,10 +1718,7 @@ mod tests {
         let line_json = build_ado_pr_thread_payload(&line);
         let line_content = line_json["comments"][0]["content"].as_str().unwrap();
         assert!(line_content.contains("> Assisted by "));
-        assert_eq!(
-            line_json["threadContext"]["filePath"],
-            "/src/auth/login.rs"
-        );
+        assert_eq!(line_json["threadContext"]["filePath"], "/src/auth/login.rs");
         assert_eq!(line_json["threadContext"]["rightFileStart"]["line"], 42);
         assert_eq!(line_json["threadContext"]["rightFileStart"]["offset"], 1);
         assert_eq!(line_json["threadContext"]["rightFileEnd"]["line"], 42);
