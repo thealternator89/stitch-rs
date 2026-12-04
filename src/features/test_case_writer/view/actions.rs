@@ -1,4 +1,4 @@
-use gpui_kit::{Context, Window};
+use gpui_kit::{Context, Point, Window};
 
 use crate::app_state::ActiveView;
 use crate::features::test_case_writer::service::{
@@ -182,6 +182,7 @@ impl TestCaseWriterView {
         self.context_expanded = false;
         self.rows.clear();
         self.selected_row_uid = None;
+        self.table_scroll_handle.set_offset(Point::default());
         self.test_cases_modified = false;
         self.generation_usage = None;
         self.last_db_session_id = None;

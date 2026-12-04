@@ -1,6 +1,6 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarAxis};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, h_flex, v_flex,
@@ -15,6 +15,19 @@ use crate::ui::components::{render_context_pill, render_fetched_ticket_card};
 
 use super::TestCaseWriterView;
 use super::state::{DragRowPreview, DraggedTestCaseRow, PublishAction, TestCaseRow};
+
+const TABLE_SCROLL_PADDING_PX: f32 = 16.0;
+const MIN_TABLE_WIDTH_PX: f32 = 620.0;
+const MIN_TABLE_WRAPPER_WIDTH_PX: f32 = MIN_TABLE_WIDTH_PX + (TABLE_SCROLL_PADDING_PX * 2.0);
+const COL_ID_WIDTH_PX: f32 = 60.0;
+const COL_PRIORITY_WIDTH_PX: f32 = 76.0;
+const COL_ACTIONS_WIDTH_PX: f32 = 104.0;
+const PROSE_COLUMNS: &[(f32, &str)] = &[
+    (0.26, "Description"),
+    (0.21, "Pre-conditions"),
+    (0.30, "Steps"),
+    (0.23, "Expected Result"),
+];
 
 impl TestCaseWriterView {
     pub(super) fn render_context_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -209,12 +222,14 @@ impl TestCaseWriterView {
                 h_flex()
                     .items_center()
                     .justify_between()
+                    .gap_3()
                     .px_6()
                     .py_3()
                     .border_b_1()
                     .border_color(theme.border)
                     .child(
                         h_flex()
+                            .min_w_0()
                             .items_center()
                             .gap_2()
                             .child(Icon::new(LucideIcon::ClipboardList).small())
@@ -267,11 +282,14 @@ impl TestCaseWriterView {
                     )
                     .child(
                         h_flex()
+                            .min_w_0()
                             .items_center()
                             .gap_3()
                             .when_some(usage_summary, |row, summary| {
                                 row.child(
                                     div()
+                                        .min_w_0()
+                                        .truncate()
                                         .text_xs()
                                         .text_color(theme.muted_foreground)
                                         .child(summary),
@@ -279,30 +297,32 @@ impl TestCaseWriterView {
                             })
                             .when(active_count > 0, |row| {
                                 row.child(
-                                    Button::new("tc-copy-table")
-                                        .small()
-                                        .disabled(self.is_generating)
-                                        .icon(
-                                            Icon::new(if self.copy_feedback.is_copied() {
-                                                LucideIcon::Check
+                                    div().flex_shrink_0().child(
+                                        Button::new("tc-copy-table")
+                                            .small()
+                                            .disabled(self.is_generating)
+                                            .icon(
+                                                Icon::new(if self.copy_feedback.is_copied() {
+                                                    LucideIcon::Check
+                                                } else {
+                                                    LucideIcon::Copy
+                                                })
+                                                .small(),
+                                            )
+                                            .label(if self.copy_feedback.is_copied() {
+                                                "Copied!"
                                             } else {
-                                                LucideIcon::Copy
+                                                "Copy Table"
                                             })
-                                            .small(),
-                                        )
-                                        .label(if self.copy_feedback.is_copied() {
-                                            "Copied!"
-                                        } else {
-                                            "Copy Table"
-                                        })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.copy_table(cx);
-                                        })),
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.copy_table(cx);
+                                            })),
+                                    ),
                                 )
                             }),
                     ),
             )
-            .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(
+            .child(div().flex_1().min_h_0().min_w_0().w_full().overflow_hidden().child(
                 if self.rows.is_empty() && self.is_generating {
                     v_flex()
                         .size_full()
@@ -420,42 +440,57 @@ impl TestCaseWriterView {
         }
 
         div()
-            .id("tc-table-scroll")
-            .track_focus(&self.table_focus_handle)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                this.handle_table_key_down(event, cx);
-            }))
+            .relative()
             .size_full()
-            .overflow_scrollbar()
-            .p_5()
+            .overflow_hidden()
             .child(
-                v_flex()
-                    .w_full()
-                    .min_w(px(780.))
-                    .rounded(theme.radius_lg)
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.background)
-                    .overflow_hidden()
-                    .child(render_table_header(theme))
-                    .children(row_elements)
-                    .when(self.is_generating, |table| {
-                        table.child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .px_3()
-                                .py_3()
-                                .border_t_1()
-                                .border_color(theme.border)
-                                .bg(theme.sidebar.opacity(0.6))
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(Spinner::new().small().color(theme.primary))
-                                .child("Generating next test case..."),
-                        )
-                    }),
+                // Keep `#tc-table-scroll` as a Block `div()` (`Display::Block`), not flex:
+                // in Taffy's block layout, the inner wrapper resolves to `max(viewport_width, min_w)`
+                // (definite width so prose wraps) and `height: auto` (so vertical scrolling works).
+                div()
+                    .id("tc-table-scroll")
+                    .track_focus(&self.table_focus_handle)
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        this.handle_table_key_down(event, cx);
+                    }))
+                    .size_full()
+                    .overflow_scroll()
+                    .track_scroll(&self.table_scroll_handle)
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w(px(MIN_TABLE_WRAPPER_WIDTH_PX))
+                            .p(px(TABLE_SCROLL_PADDING_PX))
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .rounded(theme.radius_lg)
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.background)
+                                    .overflow_hidden()
+                                    .child(render_table_header(theme))
+                                    .children(row_elements)
+                                    .when(self.is_generating, |table| {
+                                        table.child(
+                                            h_flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .px_3()
+                                                .py_3()
+                                                .border_t_1()
+                                                .border_color(theme.border)
+                                                .bg(theme.sidebar.opacity(0.6))
+                                                .text_xs()
+                                                .text_color(theme.muted_foreground)
+                                                .child(Spinner::new().small().color(theme.primary))
+                                                .child("Generating next test case..."),
+                                        )
+                                    }),
+                            ),
+                    ),
             )
+            .scrollbar(&self.table_scroll_handle, ScrollbarAxis::Both)
     }
 
     fn render_active_row(
@@ -544,35 +579,50 @@ impl TestCaseWriterView {
             }))
             .child(
                 div()
-                    .w(relative(0.08))
+                    .w(px(COL_ID_WIDTH_PX))
                     .flex_shrink_0()
                     .min_w_0()
-                    .px_2p5()
+                    .px_2()
                     .py_2p5()
                     .text_xs()
                     .font_weight(FontWeight::BOLD)
                     .text_color(theme.primary)
+                    .whitespace_nowrap()
                     .child(display_id_owned),
             )
-            .child(table_text_cell(0.22, row.data.description.clone(), theme.foreground))
-            .child(table_text_cell(
-                0.17,
-                if row.data.pre_conditions.is_empty() {
-                    "—".to_string()
-                } else {
-                    row.data.pre_conditions.clone()
-                },
-                theme.muted_foreground,
-            ))
-            .child(table_text_cell(0.21, row.data.steps.clone(), theme.foreground))
-            .child(table_text_cell(
-                0.13,
-                row.data.expected_result.clone(),
-                theme.foreground,
-            ))
             .child(
                 h_flex()
-                    .w(relative(0.09))
+                    .flex_1()
+                    .min_w_0()
+                    .items_start()
+                    .child(table_text_cell(
+                        PROSE_COLUMNS[0].0,
+                        row.data.description.clone(),
+                        theme.foreground,
+                    ))
+                    .child(table_text_cell(
+                        PROSE_COLUMNS[1].0,
+                        if row.data.pre_conditions.is_empty() {
+                            "—".to_string()
+                        } else {
+                            row.data.pre_conditions.clone()
+                        },
+                        theme.muted_foreground,
+                    ))
+                    .child(table_text_cell(
+                        PROSE_COLUMNS[2].0,
+                        row.data.steps.clone(),
+                        theme.foreground,
+                    ))
+                    .child(table_text_cell(
+                        PROSE_COLUMNS[3].0,
+                        row.data.expected_result.clone(),
+                        theme.foreground,
+                    )),
+            )
+            .child(
+                h_flex()
+                    .w(px(COL_PRIORITY_WIDTH_PX))
                     .flex_shrink_0()
                     .min_w_0()
                     .px_2()
@@ -594,7 +644,7 @@ impl TestCaseWriterView {
             )
             .child(
                 h_flex()
-                    .w(relative(0.10))
+                    .w(px(COL_ACTIONS_WIDTH_PX))
                     .flex_shrink_0()
                     .min_w_0()
                     .px_1p5()
@@ -670,9 +720,9 @@ impl TestCaseWriterView {
             }))
             .child(
                 div()
-                    .w(relative(0.08))
+                    .w(px(COL_ID_WIDTH_PX))
                     .flex_shrink_0()
-                    .px_2p5()
+                    .px_2()
                     .py_2()
                     .text_xs()
                     .text_color(theme.muted_foreground)
@@ -680,10 +730,9 @@ impl TestCaseWriterView {
             )
             .child(
                 h_flex()
-                    .w(relative(0.82))
-                    .flex_shrink_0()
+                    .flex_1()
                     .min_w_0()
-                    .px_2p5()
+                    .px_2()
                     .py_2()
                     .items_center()
                     .gap_2()
@@ -694,7 +743,7 @@ impl TestCaseWriterView {
             )
             .child(
                 h_flex()
-                    .w(relative(0.10))
+                    .w(px(COL_ACTIONS_WIDTH_PX))
                     .flex_shrink_0()
                     .px_2()
                     .py_1p5()
@@ -715,16 +764,6 @@ impl TestCaseWriterView {
 }
 
 fn render_table_header(theme: &Theme) -> impl IntoElement {
-    let columns: &[(f32, &str, bool)] = &[
-        (0.08, "ID", false),
-        (0.22, "Description", false),
-        (0.17, "Pre-conditions", false),
-        (0.21, "Steps", false),
-        (0.13, "Expected Result", false),
-        (0.09, "Priority", false),
-        (0.10, "Actions", true),
-    ];
-
     h_flex()
         .w_full()
         .items_center()
@@ -732,16 +771,50 @@ fn render_table_header(theme: &Theme) -> impl IntoElement {
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.muted_foreground)
-        .children(columns.iter().map(|&(width_frac, label, align_right)| {
+        .child(
             div()
-                .w(relative(width_frac))
+                .w(px(COL_ID_WIDTH_PX))
                 .flex_shrink_0()
                 .min_w_0()
-                .px_2p5()
+                .px_2()
                 .py_2p5()
-                .when(align_right, |cell| cell.text_right())
-                .child(label)
-        }))
+                .child("ID"),
+        )
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .children(PROSE_COLUMNS.iter().map(|&(width_frac, label)| {
+                    div()
+                        .w(relative(width_frac))
+                        .flex_shrink_0()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .px_2()
+                        .py_2p5()
+                        .child(label)
+                })),
+        )
+        .child(
+            div()
+                .w(px(COL_PRIORITY_WIDTH_PX))
+                .flex_shrink_0()
+                .min_w_0()
+                .px_2()
+                .py_2p5()
+                .child("Priority"),
+        )
+        .child(
+            div()
+                .w(px(COL_ACTIONS_WIDTH_PX))
+                .flex_shrink_0()
+                .min_w_0()
+                .px_2()
+                .py_2p5()
+                .text_right()
+                .child("Actions"),
+        )
 }
 
 fn table_text_cell(width_frac: f32, text: impl Into<SharedString>, color: Hsla) -> impl IntoElement {
@@ -749,7 +822,8 @@ fn table_text_cell(width_frac: f32, text: impl Into<SharedString>, color: Hsla) 
         .w(relative(width_frac))
         .flex_shrink_0()
         .min_w_0()
-        .px_2p5()
+        .overflow_hidden()
+        .px_2()
         .py_2p5()
         .text_xs()
         .text_color(color)
@@ -769,4 +843,36 @@ fn priority_badge_style(raw_priority: &str, theme: &Theme) -> (String, Hsla) {
         _ => theme.muted_foreground,
     };
     (label, color)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prose_column_fractions_sum_to_one() {
+        let sum: f32 = PROSE_COLUMNS.iter().map(|(frac, _)| *frac).sum();
+        assert!((sum - 1.0).abs() < 1e-5, "PROSE_COLUMNS sum was {sum}");
+    }
+
+    #[test]
+    fn min_table_wrapper_fits_within_min_window_with_expanded_sidebar() {
+        const MIN_WINDOW_WIDTH_PX: f32 = 900.0;
+        const EXPANDED_SIDEBAR_WIDTH_PX: f32 = 224.0;
+        let available_pane_width = MIN_WINDOW_WIDTH_PX - EXPANDED_SIDEBAR_WIDTH_PX;
+        assert!(
+            MIN_TABLE_WRAPPER_WIDTH_PX <= available_pane_width,
+            "MIN_TABLE_WRAPPER_WIDTH_PX ({MIN_TABLE_WRAPPER_WIDTH_PX}) exceeds minimum pane width ({available_pane_width})"
+        );
+    }
+
+    #[test]
+    fn min_table_width_leaves_meaningful_prose_width() {
+        let fixed_cols_width = COL_ID_WIDTH_PX + COL_PRIORITY_WIDTH_PX + COL_ACTIONS_WIDTH_PX;
+        let remaining_prose_width = MIN_TABLE_WIDTH_PX - fixed_cols_width;
+        assert!(
+            remaining_prose_width >= 360.0,
+            "remaining prose width ({remaining_prose_width}) is below 360px"
+        );
+    }
 }

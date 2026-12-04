@@ -11,8 +11,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _,
+    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement as _, Point,
+    Render, ScrollHandle, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _,
 };
 
 use crate::app_state::{ActiveView, AppState};
@@ -45,6 +45,7 @@ pub struct TestCaseWriterView {
     next_row_uid: usize,
     selected_row_uid: Option<usize>,
     table_focus_handle: FocusHandle,
+    table_scroll_handle: ScrollHandle,
     test_cases_modified: bool,
     is_generating: bool,
     generation_id: u64,
@@ -154,6 +155,7 @@ impl TestCaseWriterView {
             next_row_uid: 1,
             selected_row_uid: None,
             table_focus_handle: cx.focus_handle(),
+            table_scroll_handle: ScrollHandle::new(),
             test_cases_modified: false,
             is_generating: false,
             generation_id: 0,
@@ -254,6 +256,7 @@ impl TestCaseWriterView {
         self.context_expanded = false;
         self.rows.clear();
         self.selected_row_uid = None;
+        self.table_scroll_handle.set_offset(Point::default());
         self.test_cases_modified = false;
         self.is_generating = false;
         self.generation_usage = None;
@@ -324,7 +327,7 @@ impl Render for TestCaseWriterView {
                 Some(header_actions),
                 cx,
             ))
-            .child(div().flex_1().min_h_0().w_full().child(
+            .child(div().flex_1().min_h_0().min_w_0().w_full().child(
                 if self.stage == TestCaseWriterStage::Idle {
                     self.render_start_screen(cx)
                 } else {
@@ -365,6 +368,7 @@ impl Render for TestCaseWriterView {
                             div()
                                 .flex_1()
                                 .min_h_0()
+                                .min_w_0()
                                 .w_full()
                                 .child(self.render_right_pane(cx)),
                         )
