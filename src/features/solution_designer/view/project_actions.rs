@@ -92,7 +92,11 @@ impl SolutionDesignerView {
             .detach();
     }
 
-    pub(super) fn handle_create_project(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn handle_create_project(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(base_dir) = self
             .app_state
             .read(cx)
