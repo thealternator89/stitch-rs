@@ -306,8 +306,109 @@ static DIAGRAM_BUILDER_GUIDE: ToolGuide = ToolGuide {
     steps: DIAGRAM_BUILDER_STEPS,
 };
 
+static TSHIRT_ESTIMATOR_STEPS: &[ToolGuideStep] = &[
+    ToolGuideStep {
+        nav_label: "Overview",
+        title: "How T-Shirt Estimator Works",
+        summary: "Describe a proposed feature, bug fix, or refactoring and point Stitch at a local codebase. Copilot inspects the repository read-only to produce an effort size (XS–XL) and complexity breakdown.",
+        icon: LucideIcon::Shirt,
+        flow_stages: &[
+            "1. Describe Change",
+            "2. Select Repo",
+            "3. Explore",
+            "4. Review & Copy",
+        ],
+        items: &[
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Search),
+                title: "Read-Only Codebase Inspection",
+                description: "Enter a Proposed Change Description and choose a Local Repository Path. Copilot inspects real files, modules, and architecture without modifying your repository.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::GitMerge),
+                title: "Optional Isolated Git Worktrees",
+                description: "When Git Worktree Support is enabled in Settings, pick a Git Branch (defaults to develop) to analyze a clean temporary worktree that is removed automatically afterward.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::SquareTerminal),
+                title: "Live Exploration Console & Cancel",
+                description: "Watch progress live, expand Details in the context bar to inspect inputs, or click Cancel anytime—cancelled runs clean up worktrees and preserve your form inputs.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Copy),
+                title: "Structured Reasoning & Copy Result",
+                description: "Review the Estimated Size badge, Reasoning & Complexity Analysis Markdown, and collapsible Agent Activity Log, then click Copy Result to share.",
+            },
+        ],
+        tip: Some(
+            "Estimations keep running in the background if you switch tools, and Stitch sends a desktop notification when the estimate completes if the window is unfocused.",
+        ),
+    },
+    ToolGuideStep {
+        nav_label: "Sizing Scale",
+        title: "Understanding the XS–XL Scale",
+        summary: "Copilot assigns one of five effort sizes grounded in the files, risks, and verification work found in your codebase:",
+        icon: LucideIcon::SlidersHorizontal,
+        flow_stages: &[],
+        items: &[
+            GuideCalloutItem {
+                badge: Some(("XS", GuideBadgeTone::Green)),
+                badge_placement: GuideBadgePlacement::LeadingFixed,
+                icon: None,
+                title: "Extra Small • Usually < 1 day",
+                description: "Tiny, isolated change such as a config tweak, typo fix, or single-line edit.",
+            },
+            GuideCalloutItem {
+                badge: Some(("S", GuideBadgeTone::Primary)),
+                badge_placement: GuideBadgePlacement::LeadingFixed,
+                icon: None,
+                title: "Small • Usually < 5 days",
+                description: "Minor change such as a simple helper function, minor UI tweak, or focused unit test.",
+            },
+            GuideCalloutItem {
+                badge: Some(("M", GuideBadgeTone::Indigo)),
+                badge_placement: GuideBadgePlacement::LeadingFixed,
+                icon: None,
+                title: "Medium • Usually < 10 days",
+                description: "Moderate change spanning a few files, such as a new feature slice, API endpoint, or schema change.",
+            },
+            GuideCalloutItem {
+                badge: Some(("L", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::LeadingFixed,
+                icon: None,
+                title: "Large • Usually < 15 days",
+                description: "Significant change involving a complex feature, module refactoring, or third-party integration.",
+            },
+            GuideCalloutItem {
+                badge: Some(("XL", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::LeadingFixed,
+                icon: None,
+                title: "Extra Large • Usually > 15 days",
+                description: "Very large effort such as a major architectural rewrite or database migration.",
+            },
+        ],
+        tip: Some(
+            "Include constraints, target modules, or edge cases in your Proposed Change Description for sharper sizing—if a run fails or times out, use Retry or Edit Inputs. Reopen this guide anytime via the ? button in the header.",
+        ),
+    },
+];
+
+static TSHIRT_ESTIMATOR_GUIDE: ToolGuide = ToolGuide {
+    title: "T-Shirt Estimator Guide",
+    steps: TSHIRT_ESTIMATOR_STEPS,
+};
+
 pub fn tool_guide_for(view: ActiveView) -> Option<&'static ToolGuide> {
     match view {
+        ActiveView::TShirtEstimator => Some(&TSHIRT_ESTIMATOR_GUIDE),
         ActiveView::SolutionDesigner => Some(&SOLUTION_DESIGNER_GUIDE),
         ActiveView::DiagramBuilder => Some(&DIAGRAM_BUILDER_GUIDE),
         _ => None,
@@ -790,6 +891,26 @@ mod tests {
     fn diagram_builder_guide_has_two_non_empty_steps() {
         assert!(has_tool_guide(ActiveView::DiagramBuilder));
         let guide = tool_guide_for(ActiveView::DiagramBuilder).expect("diagram builder guide");
+        assert!(!guide.title.trim().is_empty());
+        assert_eq!(guide.steps.len(), 2);
+        assert!(!guide.steps[0].flow_stages.is_empty());
+
+        for step in guide.steps {
+            assert!(!step.nav_label.trim().is_empty());
+            assert!(!step.title.trim().is_empty());
+            assert!(!step.summary.trim().is_empty());
+            assert!(!step.items.is_empty());
+            for item in step.items {
+                assert!(!item.title.trim().is_empty());
+                assert!(!item.description.trim().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn tshirt_estimator_guide_has_two_non_empty_steps() {
+        assert!(has_tool_guide(ActiveView::TShirtEstimator));
+        let guide = tool_guide_for(ActiveView::TShirtEstimator).expect("tshirt estimator guide");
         assert!(!guide.title.trim().is_empty());
         assert_eq!(guide.steps.len(), 2);
         assert!(!guide.steps[0].flow_stages.is_empty());

@@ -3,7 +3,7 @@ mod panels;
 mod state;
 
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, ScrollHandle,
     Styled as _, Subscription, Window, div,
@@ -13,8 +13,8 @@ use crate::app_state::{ActiveView, AppState};
 use crate::features::tshirt_estimator::service::ActiveEstimationHandle;
 use crate::ui::components::{
     CopyFeedbackState, ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState,
-    normalize_default_model, open_reset_confirm_modal, render_tool_header,
-    render_tool_reset_button,
+    normalize_default_model, open_reset_confirm_modal, render_tool_guide_button,
+    render_tool_header, render_tool_reset_button,
 };
 
 use state::EstimatorStage;
@@ -236,6 +236,17 @@ impl Render for TShirtEstimatorView {
                 });
             })
             .into_any_element();
+        let guide_btn = render_tool_guide_button(
+            "tshirt-header-guide",
+            ActiveView::TShirtEstimator,
+            self.app_state.clone(),
+        );
+        let right_actions = h_flex()
+            .items_center()
+            .gap_2()
+            .child(reset_btn)
+            .children(guide_btn)
+            .into_any_element();
 
         v_flex()
             .size_full()
@@ -243,7 +254,7 @@ impl Render for TShirtEstimatorView {
             .text_color(fg)
             .child(render_tool_header(
                 ActiveView::TShirtEstimator,
-                Some(reset_btn),
+                Some(right_actions),
                 cx,
             ))
             .child(div().flex_1().min_h_0().w_full().child(
