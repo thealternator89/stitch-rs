@@ -225,9 +225,91 @@ static SOLUTION_DESIGNER_GUIDE: ToolGuide = ToolGuide {
     steps: SOLUTION_DESIGNER_STEPS,
 };
 
+static DIAGRAM_BUILDER_STEPS: &[ToolGuideStep] = &[
+    ToolGuideStep {
+        nav_label: "Overview",
+        title: "How Diagram Builder Works",
+        summary: "Describe a system or flow in plain English—or point at a local codebase—and Diagram Builder renders a live Mermaid diagram you can iterate on and export.",
+        icon: LucideIcon::Route,
+        flow_stages: &["1. Describe", "2. Generate", "3. Iterate", "4. Export"],
+        items: &[
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Sparkles),
+                title: "One-Sided Generation",
+                description: "Unlike Stitch's interview tools, Copilot skips back-and-forth Q&A and immediately drafts a complete Mermaid diagram (flowcharts, sequences, ER, state machines, C4, and more) using sensible defaults.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::FolderOpen),
+                title: "Optional Read-Only Codebase Grounding",
+                description: "Attach a local project directory on the start screen so Copilot can inspect real modules, data models, and call chains without modifying any files.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Check),
+                title: "Local Validation & Auto-Fix",
+                description: "Every diagram is parsed and rendered locally before display. If Mermaid syntax fails, Copilot automatically repairs it up to 3 times before surfacing a Retry Fix banner and broken source viewer.",
+            },
+        ],
+        tip: Some(
+            "Request follow-up edits anytime in the Changes panel on the right—Copilot always edits whichever diagram snapshot is currently active.",
+        ),
+    },
+    ToolGuideStep {
+        nav_label: "Workspace & Export",
+        title: "Navigating, History & Exporting",
+        summary: "Inspect the diagram or its Mermaid source, step through earlier versions, and export clean Light or Dark assets.",
+        icon: LucideIcon::Save,
+        flow_stages: &[],
+        items: &[
+            GuideCalloutItem {
+                badge: Some(("Cmd/Ctrl+Z", GuideBadgeTone::Indigo)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Undo2),
+                title: "Snapshot Undo & Redo",
+                description: "Every valid render is saved in history. Use the toolbar buttons—or Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z outside the text box—to step through versions; sending a new change branches from the active snapshot.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Pan & Zoom", GuideBadgeTone::Primary)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Eye),
+                title: "Diagram / Code & Canvas Controls",
+                description: "Toggle between the rendered preview and Mermaid source. Drag the canvas to pan, scroll (or use − / +) to zoom from 20% to 400%, and click the zoom readout to reset to Fit.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Light / Dark", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Sun),
+                title: "Independent Diagram Theme",
+                description: "Toggle Light / Dark in the toolbar to re-render previews and exported SVG/PNG assets independently of Stitch's app theme.",
+            },
+            GuideCalloutItem {
+                badge: Some(("MMD / SVG / PNG", GuideBadgeTone::Green)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Copy),
+                title: "Copy or Save in 3 Formats",
+                description: "Use Copy for Mermaid syntax or a PNG image on your clipboard, or Save to export .mmd, .svg, or .png files.",
+            },
+        ],
+        tip: Some(
+            "Click Cancel while Copilot is working to abort a turn and restore your draft prompt without losing the previous diagram. Reopen this guide anytime via the ? button in the header.",
+        ),
+    },
+];
+
+static DIAGRAM_BUILDER_GUIDE: ToolGuide = ToolGuide {
+    title: "Diagram Builder Guide",
+    steps: DIAGRAM_BUILDER_STEPS,
+};
+
 pub fn tool_guide_for(view: ActiveView) -> Option<&'static ToolGuide> {
     match view {
         ActiveView::SolutionDesigner => Some(&SOLUTION_DESIGNER_GUIDE),
+        ActiveView::DiagramBuilder => Some(&DIAGRAM_BUILDER_GUIDE),
         _ => None,
     }
 }
@@ -291,12 +373,12 @@ pub fn open_tool_guide_modal(
             .map(|s| s.step.min(total_steps.saturating_sub(1)))
             .unwrap_or(0);
         let step = &guide.steps[current_step_idx];
+        let is_multi_step = total_steps > 1;
         let is_first = current_step_idx == 0;
         let is_last = current_step_idx + 1 >= total_steps;
 
         let theme = cx.theme();
         let app_state_for_close = app_state.clone();
-        let app_state_for_back = app_state.clone();
         let app_state_for_next = app_state.clone();
         let app_state_for_done = app_state.clone();
 
@@ -541,7 +623,11 @@ pub fn open_tool_guide_modal(
                 )
             });
 
-        let body = v_flex().w_full().gap_3().child(step_tabs).child(step_card);
+        let body = v_flex()
+            .w_full()
+            .gap_3()
+            .when(is_multi_step, |col| col.child(step_tabs))
+            .child(step_card);
 
         let dots = h_flex()
             .items_center()
@@ -626,46 +712,51 @@ pub fn open_tool_guide_modal(
                             )
                             .child(guide.title),
                     )
-                    .child(
-                        div()
-                            .px_2()
-                            .py_0p5()
-                            .rounded(theme.radius)
-                            .bg(theme.secondary)
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.muted_foreground)
-                            .child(format!("{} / {}", current_step_idx + 1, total_steps)),
-                    ),
+                    .when(is_multi_step, |row| {
+                        row.child(
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded(theme.radius)
+                                .bg(theme.secondary)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.muted_foreground)
+                                .child(format!("{} / {}", current_step_idx + 1, total_steps)),
+                        )
+                    }),
             )
             .child(body)
             .footer(
                 h_flex()
                     .w_full()
                     .items_center()
-                    .justify_between()
-                    .child(dots)
+                    .when(is_multi_step, |row| row.justify_between().child(dots))
+                    .when(!is_multi_step, |row| row.justify_end())
                     .child(
                         h_flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                Button::new("tool-guide-back")
-                                    .ghost()
-                                    .disabled(is_first)
-                                    .icon(Icon::new(LucideIcon::ArrowLeft).small())
-                                    .label("Back")
-                                    .on_click(move |_, _, cx| {
-                                        app_state_for_back.update(cx, |state, cx| {
-                                            let prev_step = current_step_idx.saturating_sub(1);
-                                            state.guide_modal_state = Some(GuideModalState {
-                                                view,
-                                                step: prev_step,
+                            .when(is_multi_step, |row| {
+                                let app_state_for_back = app_state.clone();
+                                row.child(
+                                    Button::new("tool-guide-back")
+                                        .ghost()
+                                        .disabled(is_first)
+                                        .icon(Icon::new(LucideIcon::ArrowLeft).small())
+                                        .label("Back")
+                                        .on_click(move |_, _, cx| {
+                                            app_state_for_back.update(cx, |state, cx| {
+                                                let prev_step = current_step_idx.saturating_sub(1);
+                                                state.guide_modal_state = Some(GuideModalState {
+                                                    view,
+                                                    step: prev_step,
+                                                });
+                                                cx.notify();
                                             });
-                                            cx.notify();
-                                        });
-                                    }),
-                            )
+                                        }),
+                                )
+                            })
                             .child(primary_btn),
                     ),
             )
@@ -682,6 +773,26 @@ mod tests {
         let guide = tool_guide_for(ActiveView::SolutionDesigner).expect("solution designer guide");
         assert!(!guide.title.trim().is_empty());
         assert_eq!(guide.steps.len(), 4);
+
+        for step in guide.steps {
+            assert!(!step.nav_label.trim().is_empty());
+            assert!(!step.title.trim().is_empty());
+            assert!(!step.summary.trim().is_empty());
+            assert!(!step.items.is_empty());
+            for item in step.items {
+                assert!(!item.title.trim().is_empty());
+                assert!(!item.description.trim().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn diagram_builder_guide_has_two_non_empty_steps() {
+        assert!(has_tool_guide(ActiveView::DiagramBuilder));
+        let guide = tool_guide_for(ActiveView::DiagramBuilder).expect("diagram builder guide");
+        assert!(!guide.title.trim().is_empty());
+        assert_eq!(guide.steps.len(), 2);
+        assert!(!guide.steps[0].flow_stages.is_empty());
 
         for step in guide.steps {
             assert!(!step.nav_label.trim().is_empty());

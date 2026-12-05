@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
-use gpui_kit::component::{ActiveTheme as _, ThemeMode as UiThemeMode, v_flex};
+use gpui_kit::component::{ActiveTheme as _, ThemeMode as UiThemeMode, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Image, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Render, ScrollHandle, Styled as _, Subscription,
@@ -26,8 +26,8 @@ use crate::infrastructure::runtime::runtime;
 use crate::types::{AppSettings, CopilotUsage};
 use crate::ui::components::{
     ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState, new_chat_input_state,
-    normalize_default_model, open_reset_confirm_modal, render_tool_header,
-    render_tool_reset_button, should_submit_chat_input,
+    normalize_default_model, open_reset_confirm_modal, render_tool_guide_button,
+    render_tool_header, render_tool_reset_button, should_submit_chat_input,
 };
 
 use state::{
@@ -336,6 +336,17 @@ impl Render for DiagramBuilderView {
                 });
             })
             .into_any_element();
+        let guide_btn = render_tool_guide_button(
+            "diagram-header-guide",
+            ActiveView::DiagramBuilder,
+            self.app_state.clone(),
+        );
+        let right_actions = h_flex()
+            .items_center()
+            .gap_2()
+            .child(reset_btn)
+            .children(guide_btn)
+            .into_any_element();
 
         v_flex()
             .id("diagram-builder-root")
@@ -347,7 +358,7 @@ impl Render for DiagramBuilderView {
             .bg(theme.background)
             .child(render_tool_header(
                 ActiveView::DiagramBuilder,
-                Some(reset_btn),
+                Some(right_actions),
                 cx,
             ))
             .child(
