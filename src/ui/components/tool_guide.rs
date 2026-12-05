@@ -744,6 +744,171 @@ static INCIDENT_WRITER_GUIDE: ToolGuide = ToolGuide {
     steps: INCIDENT_WRITER_STEPS,
 };
 
+static STORY_WRITER_STEPS: &[ToolGuideStep] = &[
+    ToolGuideStep {
+        nav_label: "Overview",
+        title: "How Story Writer Works",
+        summary: "Story Writer combines a Confluence specification page and a parent feature ticket to stream structured user stories with descriptions, acceptance criteria, and notes.",
+        icon: LucideIcon::FileText,
+        flow_stages: &[
+            "1. Pick Sources",
+            "2. Generate",
+            "3. Review & Edit",
+            "4. Create Stories",
+        ],
+        items: &[
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Search),
+                title: "Confluence Page & Parent Feature",
+                description: "Search Page Search (Confluence) by title or numeric ID and pick a parent item in Feature ID / Search. Click Fetch on either field to preview its contents first.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Sparkles),
+                title: "Optional Context & Live Streaming",
+                description: "Use Additional Context (Optional) to guide scope or how stories should be split, then click Generate Stories. Cards stream into Generated Stories as Copilot produces them.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Cancel", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::X),
+                title: "Stop Generation Anytime",
+                description: "Click Cancel in the context bar while Copilot is running to abort the active generation without losing cards already streamed.",
+            },
+        ],
+        tip: Some(
+            "Expand Details in the context bar to inspect the fetched Confluence page, parent feature, and prompt context while reviewing stories.",
+        ),
+    },
+    ToolGuideStep {
+        nav_label: "Review & Create",
+        title: "Editing, Discarding & Creating Stories",
+        summary: "Review each generated story card, refine its details inline, and publish approved stories directly under the parent feature.",
+        icon: LucideIcon::Layers,
+        flow_stages: &[],
+        items: &[
+            GuideCalloutItem {
+                badge: Some(("Edit", GuideBadgeTone::Primary)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Pencil),
+                title: "Inline Card Editor",
+                description: "Click Edit on any uncreated card to update its Title, Description, Acceptance Criteria, or Notes, then click Save Changes (marks the card Edited).",
+            },
+            GuideCalloutItem {
+                badge: Some(("Discard", GuideBadgeTone::Muted)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Trash),
+                title: "Skip Unwanted Stories",
+                description: "Click Discard to mark a card Discarded and collapse it, or use Collapse / Expand to keep long story lists tidy.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Create Story", GuideBadgeTone::Green)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Plus),
+                title: "Publish Under Parent Feature",
+                description: "Click Create Story on a card to create the ticket in Azure DevOps or GitHub linked to your parent feature, updating the card badge to Created #<id>.",
+            },
+        ],
+        tip: Some(
+            "If a connector is missing, click Connectors in the header to configure Atlassian Confluence and Azure DevOps or GitHub. Reopen this guide anytime via the ? button in the header.",
+        ),
+    },
+];
+
+static STORY_WRITER_GUIDE: ToolGuide = ToolGuide {
+    title: "Story Writer Guide",
+    steps: STORY_WRITER_STEPS,
+};
+
+static TEST_CASE_WRITER_STEPS: &[ToolGuideStep] = &[
+    ToolGuideStep {
+        nav_label: "Overview",
+        title: "How Test Case Writer Works",
+        summary: "Test Case Writer reads a ticket from your issue tracker and streams structured test scenarios—with preconditions, steps, and expected results—into an editable table.",
+        icon: LucideIcon::ClipboardCheck,
+        flow_stages: &[
+            "1. Select Ticket",
+            "2. Generate",
+            "3. Edit & Reorder",
+            "4. Publish",
+        ],
+        items: &[
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Search),
+                title: "Search & Preview Your Ticket",
+                description: "Find a ticket by title, text, or ID in Ticket Search, and optionally click Fetch to preview its description before generating.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Sparkles),
+                title: "Additional Context & Streaming Table",
+                description: "Add focus areas such as edge cases or accessibility in Additional Context (Optional), then click Generate Test Cases to stream TC-1, TC-2, … rows live.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Cancel", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::X),
+                title: "Abort an Active Run",
+                description: "Click Cancel in the context bar while Copilot is streaming to stop generation and keep any rows already parsed.",
+            },
+        ],
+        tip: Some(
+            "Expand Details in the context bar anytime to inspect the fetched ticket and prompt context.",
+        ),
+    },
+    ToolGuideStep {
+        nav_label: "Table & Publish",
+        title: "Reordering, Editing & Publishing",
+        summary: "Organize your test suite in the table, copy it as Markdown, or publish it straight back to the ticket.",
+        icon: LucideIcon::ListTodo,
+        flow_stages: &[],
+        items: &[
+            GuideCalloutItem {
+                badge: Some(("Alt+↑ / ↓", GuideBadgeTone::Indigo)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::ArrowUpDown),
+                title: "Select & Reorder Rows",
+                description: "Click a row (or press ↑ / ↓) to select it, then drag the grip handle, click ↑ / ↓, or press Alt+↑ / Alt+↓ to reorder. TC-* IDs renumber automatically.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Undo", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Trash),
+                title: "Soft-Delete & Restore",
+                description: "Delete unwanted rows without losing them immediately—click Undo on any deleted row to restore it to the active table.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Copy Table", GuideBadgeTone::Primary)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Copy),
+                title: "Copy as Markdown Table",
+                description: "Click Copy Table in the toolbar to copy all active test cases as a formatted Markdown table to your clipboard.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Comment / Task", GuideBadgeTone::Green)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::MessageSquare),
+                title: "Publish Back to Ticket",
+                description: "Use Add as Comment to post the test table on the ticket, or Add as Testing Task to create a linked testing task.",
+            },
+        ],
+        tip: Some(
+            "If your issue tracker is not configured yet, click Connectors in the header to open Settings. Reopen this guide anytime via the ? button in the header.",
+        ),
+    },
+];
+
+static TEST_CASE_WRITER_GUIDE: ToolGuide = ToolGuide {
+    title: "Test Case Writer Guide",
+    steps: TEST_CASE_WRITER_STEPS,
+};
+
 pub fn tool_guide_for(view: ActiveView) -> Option<&'static ToolGuide> {
     match view {
         ActiveView::TShirtEstimator => Some(&TSHIRT_ESTIMATOR_GUIDE),
@@ -752,6 +917,8 @@ pub fn tool_guide_for(view: ActiveView) -> Option<&'static ToolGuide> {
         ActiveView::CodeExplainer => Some(&CODE_EXPLAINER_GUIDE),
         ActiveView::PrReviewer => Some(&PR_REVIEWER_GUIDE),
         ActiveView::IncidentReportAssistant => Some(&INCIDENT_WRITER_GUIDE),
+        ActiveView::StoryWriter => Some(&STORY_WRITER_GUIDE),
+        ActiveView::TestCaseWriter => Some(&TEST_CASE_WRITER_GUIDE),
         _ => None,
     }
 }
@@ -1313,6 +1480,46 @@ mod tests {
         assert!(has_tool_guide(ActiveView::IncidentReportAssistant));
         let guide =
             tool_guide_for(ActiveView::IncidentReportAssistant).expect("incident writer guide");
+        assert!(!guide.title.trim().is_empty());
+        assert_eq!(guide.steps.len(), 2);
+        assert!(!guide.steps[0].flow_stages.is_empty());
+
+        for step in guide.steps {
+            assert!(!step.nav_label.trim().is_empty());
+            assert!(!step.title.trim().is_empty());
+            assert!(!step.summary.trim().is_empty());
+            assert!(!step.items.is_empty());
+            for item in step.items {
+                assert!(!item.title.trim().is_empty());
+                assert!(!item.description.trim().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn story_writer_guide_has_two_non_empty_steps() {
+        assert!(has_tool_guide(ActiveView::StoryWriter));
+        let guide = tool_guide_for(ActiveView::StoryWriter).expect("story writer guide");
+        assert!(!guide.title.trim().is_empty());
+        assert_eq!(guide.steps.len(), 2);
+        assert!(!guide.steps[0].flow_stages.is_empty());
+
+        for step in guide.steps {
+            assert!(!step.nav_label.trim().is_empty());
+            assert!(!step.title.trim().is_empty());
+            assert!(!step.summary.trim().is_empty());
+            assert!(!step.items.is_empty());
+            for item in step.items {
+                assert!(!item.title.trim().is_empty());
+                assert!(!item.description.trim().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn test_case_writer_guide_has_two_non_empty_steps() {
+        assert!(has_tool_guide(ActiveView::TestCaseWriter));
+        let guide = tool_guide_for(ActiveView::TestCaseWriter).expect("test case writer guide");
         assert!(!guide.title.trim().is_empty());
         assert_eq!(guide.steps.len(), 2);
         assert!(!guide.steps[0].flow_stages.is_empty());

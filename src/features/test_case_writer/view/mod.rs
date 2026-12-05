@@ -22,7 +22,8 @@ use crate::types::{AppSettings, CopilotUsage, TicketData};
 use crate::ui::components::{
     AutocompleteInput, CopyFeedbackState, ModelDropdown, ModelDropdownEvent, ModelDropdownMode,
     ResetState, normalize_default_model, open_reset_confirm_modal, render_active_error_banner,
-    render_notice_banner, render_tool_header, render_tool_reset_button, ticket_id_mode_for,
+    render_notice_banner, render_tool_guide_button, render_tool_header, render_tool_reset_button,
+    ticket_id_mode_for,
 };
 
 use state::{PublishAction, TestCaseRow, TestCaseWriterStage};
@@ -288,6 +289,11 @@ impl Render for TestCaseWriterView {
         let app_state_for_header = self.app_state.clone();
         let reset_state = self.reset_state(cx);
         let view_for_reset = cx.entity();
+        let guide_btn = render_tool_guide_button(
+            "tc-header-guide",
+            ActiveView::TestCaseWriter,
+            self.app_state.clone(),
+        );
 
         let header_actions = h_flex()
             .items_center()
@@ -316,6 +322,7 @@ impl Render for TestCaseWriterView {
                     });
                 },
             ))
+            .children(guide_btn)
             .into_any_element();
 
         v_flex()

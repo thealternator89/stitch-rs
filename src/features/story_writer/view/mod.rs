@@ -21,8 +21,8 @@ use crate::features::story_writer::service::ActiveStoryGenerationHandle;
 use crate::types::{AppSettings, CopilotUsage, DocPageData, TicketData};
 use crate::ui::components::{
     AutocompleteInput, DirectIdMode, ModelDropdown, ModelDropdownEvent, ModelDropdownMode,
-    normalize_default_model, render_active_error_banner, render_notice_banner, render_tool_header,
-    render_tool_reset_button, ticket_id_mode_for,
+    normalize_default_model, render_active_error_banner, render_notice_banner,
+    render_tool_guide_button, render_tool_header, render_tool_reset_button, ticket_id_mode_for,
 };
 
 use state::{StoryCardItem, StoryWriterStage};
@@ -205,6 +205,11 @@ impl Render for StoryWriterView {
         let app_state_for_header = self.app_state.clone();
         let reset_state = self.reset_state(cx);
         let view_for_reset = cx.entity();
+        let guide_btn = render_tool_guide_button(
+            "story-header-guide",
+            ActiveView::StoryWriter,
+            self.app_state.clone(),
+        );
 
         let header_actions = h_flex()
             .items_center()
@@ -233,6 +238,7 @@ impl Render for StoryWriterView {
                     });
                 },
             ))
+            .children(guide_btn)
             .into_any_element();
 
         v_flex()
