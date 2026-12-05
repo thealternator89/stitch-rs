@@ -6,7 +6,7 @@ mod workspace;
 use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, TextareaState};
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, ScrollHandle,
     Styled as _, Subscription, Window, div, prelude::FluentBuilder as _,
@@ -19,8 +19,8 @@ use crate::types::{AppSettings, CopilotUsage};
 use crate::ui::components::{
     CopyFeedbackState, ModelDropdown, ModelDropdownEvent, ModelDropdownMode, ResetState,
     new_chat_input_state, normalize_default_model, open_reset_confirm_modal,
-    render_active_error_banner, render_tool_header, render_tool_reset_button,
-    should_submit_chat_input,
+    render_active_error_banner, render_tool_guide_button, render_tool_header,
+    render_tool_reset_button, should_submit_chat_input,
 };
 
 use state::{FeedItem, RetryableTurn, Stage, TOOL_NAME, TurnRollbackSnapshot};
@@ -243,13 +243,24 @@ impl Render for IncidentReportAssistantView {
                 });
             })
             .into_any_element();
+        let guide_btn = render_tool_guide_button(
+            "incident-header-guide",
+            ActiveView::IncidentReportAssistant,
+            self.app_state.clone(),
+        );
+        let right_actions = h_flex()
+            .items_center()
+            .gap_2()
+            .child(reset_btn)
+            .children(guide_btn)
+            .into_any_element();
 
         v_flex()
             .size_full()
             .bg(bg)
             .child(render_tool_header(
                 ActiveView::IncidentReportAssistant,
-                Some(reset_btn),
+                Some(right_actions),
                 cx,
             ))
             .child(

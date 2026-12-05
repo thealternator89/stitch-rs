@@ -656,6 +656,94 @@ static PR_REVIEWER_GUIDE: ToolGuide = ToolGuide {
     steps: PR_REVIEWER_STEPS,
 };
 
+static INCIDENT_WRITER_STEPS: &[ToolGuideStep] = &[
+    ToolGuideStep {
+        nav_label: "Overview",
+        title: "How Incident Writer Works",
+        summary: "Turn unstructured incident notes into a blameless Markdown incident report. Copilot runs a focused, one-question-at-a-time interview grounded strictly in what you share.",
+        icon: LucideIcon::TriangleAlert,
+        flow_stages: &["1. Paste Notes", "2. Interview", "3. Refine", "4. Export"],
+        items: &[
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::FileText),
+                title: "Start with Unstructured Notes",
+                description: "Paste alerts, timeline notes, Slack threads, customer impact, or suspected cause into What do you know so far?, choose a Copilot Model, and click Start Interview.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::MessagesSquare),
+                title: "Purely Conversational & Fact-Grounded",
+                description: "Copilot has no repository or shell access—it interviews you one question at a time and never fabricates unstated timestamps, metrics, owners, or root causes.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::SlidersHorizontal),
+                title: "Blameless Structure & Custom Prompts",
+                description: "Drafts Executive Summary, Impact, Timeline, Root Cause, Resolution, and Action Items by default—or follows your custom instructions and template in Settings.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Bot),
+                title: "Context Bar & Cancel Controls",
+                description: "Expand Details in the top bar anytime to review your initial incident notes, or click Cancel to abort an active session.",
+            },
+        ],
+        tip: Some(
+            "Your interview keeps running in the background if you switch tools, and Stitch sends a desktop notification when Copilot has a follow-up question while the window is unfocused.",
+        ),
+    },
+    ToolGuideStep {
+        nav_label: "Interview & Export",
+        title: "Answering, Proceeding & Exporting",
+        summary: "Answer questions with quick chips or custom replies, wrap up early whenever you have enough detail, and refine or export the final report.",
+        icon: LucideIcon::FileCheck,
+        flow_stages: &[],
+        items: &[
+            GuideCalloutItem {
+                badge: Some(("I don't know / N/A", GuideBadgeTone::Indigo)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Sparkles),
+                title: "Suggested Answers & Quick Responses",
+                description: "Click a suggested answer chip or type your own reply (Enter to send). Use I don't know anytime to add [TBD] + Open Questions, or Not Applicable (on optional questions) to exclude the topic entirely.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Proceed", GuideBadgeTone::Primary)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::SkipForward),
+                title: "Draft Early Anytime",
+                description: "Click Proceed (or type proceed) to stop questioning immediately and generate the report from confirmed facts, marking any remaining gaps with [TBD] under Open Questions.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Refine", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Pencil),
+                title: "Targeted Post-Draft Revisions",
+                description: "Once the report is ready, click Refine to request changes or expansions; Copilot only asks clarifying questions if your instructions are ambiguous.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Copy / Save", GuideBadgeTone::Green)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Save),
+                title: "Copy or Save as Markdown",
+                description: "Click Copy in the pane header to copy the Markdown report to your clipboard, or Save as Markdown in the footer to export a .md file.",
+            },
+        ],
+        tip: Some(
+            "Required questions show a Required badge and hide Not Applicable, while I don't know remains available. Reopen this guide anytime via the ? button in the header.",
+        ),
+    },
+];
+
+static INCIDENT_WRITER_GUIDE: ToolGuide = ToolGuide {
+    title: "Incident Writer Guide",
+    steps: INCIDENT_WRITER_STEPS,
+};
+
 pub fn tool_guide_for(view: ActiveView) -> Option<&'static ToolGuide> {
     match view {
         ActiveView::TShirtEstimator => Some(&TSHIRT_ESTIMATOR_GUIDE),
@@ -663,6 +751,7 @@ pub fn tool_guide_for(view: ActiveView) -> Option<&'static ToolGuide> {
         ActiveView::DiagramBuilder => Some(&DIAGRAM_BUILDER_GUIDE),
         ActiveView::CodeExplainer => Some(&CODE_EXPLAINER_GUIDE),
         ActiveView::PrReviewer => Some(&PR_REVIEWER_GUIDE),
+        ActiveView::IncidentReportAssistant => Some(&INCIDENT_WRITER_GUIDE),
         _ => None,
     }
 }
@@ -1205,6 +1294,27 @@ mod tests {
         let guide = tool_guide_for(ActiveView::PrReviewer).expect("pr reviewer guide");
         assert!(!guide.title.trim().is_empty());
         assert_eq!(guide.steps.len(), 4);
+        assert!(!guide.steps[0].flow_stages.is_empty());
+
+        for step in guide.steps {
+            assert!(!step.nav_label.trim().is_empty());
+            assert!(!step.title.trim().is_empty());
+            assert!(!step.summary.trim().is_empty());
+            assert!(!step.items.is_empty());
+            for item in step.items {
+                assert!(!item.title.trim().is_empty());
+                assert!(!item.description.trim().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn incident_writer_guide_has_two_non_empty_steps() {
+        assert!(has_tool_guide(ActiveView::IncidentReportAssistant));
+        let guide =
+            tool_guide_for(ActiveView::IncidentReportAssistant).expect("incident writer guide");
+        assert!(!guide.title.trim().is_empty());
+        assert_eq!(guide.steps.len(), 2);
         assert!(!guide.steps[0].flow_stages.is_empty());
 
         for step in guide.steps {
