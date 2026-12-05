@@ -1,3 +1,4 @@
+pub mod guide;
 pub mod history;
 pub mod prompts;
 pub mod renderer;
