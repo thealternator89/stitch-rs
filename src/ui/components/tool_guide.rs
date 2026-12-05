@@ -406,11 +406,96 @@ static TSHIRT_ESTIMATOR_GUIDE: ToolGuide = ToolGuide {
     steps: TSHIRT_ESTIMATOR_STEPS,
 };
 
+static CODE_EXPLAINER_STEPS: &[ToolGuideStep] = &[
+    ToolGuideStep {
+        nav_label: "Overview",
+        title: "How Code Explainer Works",
+        summary: "Point Code Explainer at a local repository and describe what you want to understand. Copilot inspects the codebase read-only to produce grounded technical documentation.",
+        icon: LucideIcon::BookOpen,
+        flow_stages: &[
+            "1. Point to Repo",
+            "2. Investigate",
+            "3. Clarify",
+            "4. Review & Export",
+        ],
+        items: &[
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Search),
+                title: "Read-Only Codebase Investigation",
+                description: "Choose a Project Directory and describe what should be explained. Copilot reads real files, call chains, and tests without modifying your repository.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::GitMerge),
+                title: "Optional Isolated Git Worktrees",
+                description: "When Git Worktree Support is enabled in Settings, enter a Git Branch (Optional) to inspect that branch in an isolated worktree, or leave it blank for your working copy.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Proceed", GuideBadgeTone::Primary)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::MessagesSquare),
+                title: "Clarifying Q&A When Needed",
+                description: "If scope is ambiguous, Copilot asks focused questions with clickable suggestion chips. Reply with Enter, or click Proceed to write the documentation right away.",
+            },
+        ],
+        tip: Some(
+            "Mention specific entry points (files, functions, endpoints, or UI screens) and key terms in your request so Copilot zeroes in faster.",
+        ),
+    },
+    ToolGuideStep {
+        nav_label: "Docs & Export",
+        title: "Reviewing, Refining & Exporting",
+        summary: "Once the investigation finishes, review the generated Markdown document, request targeted revisions, or export it for your team.",
+        icon: LucideIcon::FileText,
+        flow_stages: &[],
+        items: &[
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::BookOpen),
+                title: "Grounded Technical Documentation",
+                description: "Includes an Overview, Architecture & Components with Mermaid diagrams, Data Flow, Key Algorithms & Calculations, Data Models, Edge Cases, and Testing.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Refine", GuideBadgeTone::Primary)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Pencil),
+                title: "Targeted Revisions",
+                description: "Click Refine in the footer to expand a section, dig deeper into edge cases, or adjust the explanation without starting a new investigation.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Markdown", GuideBadgeTone::Green)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Save),
+                title: "Copy or Save as Markdown",
+                description: "Use Copy in the Investigation header to copy the raw Markdown, or click Save as Markdown in the footer to write a .md file to disk.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Cancel", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Square),
+                title: "Cancel Active Turn or Reset",
+                description: "Click Cancel while Copilot is working to abort a turn and restore your draft input, or use Details in the context bar to review your original prompt.",
+            },
+        ],
+        tip: Some("Reopen this guide anytime via the ? button in the header."),
+    },
+];
+
+static CODE_EXPLAINER_GUIDE: ToolGuide = ToolGuide {
+    title: "Code Explainer Guide",
+    steps: CODE_EXPLAINER_STEPS,
+};
+
 pub fn tool_guide_for(view: ActiveView) -> Option<&'static ToolGuide> {
     match view {
         ActiveView::TShirtEstimator => Some(&TSHIRT_ESTIMATOR_GUIDE),
         ActiveView::SolutionDesigner => Some(&SOLUTION_DESIGNER_GUIDE),
         ActiveView::DiagramBuilder => Some(&DIAGRAM_BUILDER_GUIDE),
+        ActiveView::CodeExplainer => Some(&CODE_EXPLAINER_GUIDE),
         _ => None,
     }
 }
@@ -911,6 +996,26 @@ mod tests {
     fn tshirt_estimator_guide_has_two_non_empty_steps() {
         assert!(has_tool_guide(ActiveView::TShirtEstimator));
         let guide = tool_guide_for(ActiveView::TShirtEstimator).expect("tshirt estimator guide");
+        assert!(!guide.title.trim().is_empty());
+        assert_eq!(guide.steps.len(), 2);
+        assert!(!guide.steps[0].flow_stages.is_empty());
+
+        for step in guide.steps {
+            assert!(!step.nav_label.trim().is_empty());
+            assert!(!step.title.trim().is_empty());
+            assert!(!step.summary.trim().is_empty());
+            assert!(!step.items.is_empty());
+            for item in step.items {
+                assert!(!item.title.trim().is_empty());
+                assert!(!item.description.trim().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn code_explainer_guide_has_two_non_empty_steps() {
+        assert!(has_tool_guide(ActiveView::CodeExplainer));
+        let guide = tool_guide_for(ActiveView::CodeExplainer).expect("code explainer guide");
         assert!(!guide.title.trim().is_empty());
         assert_eq!(guide.steps.len(), 2);
         assert!(!guide.steps[0].flow_stages.is_empty());
