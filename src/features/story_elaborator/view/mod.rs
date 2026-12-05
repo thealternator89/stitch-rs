@@ -24,8 +24,9 @@ use crate::infrastructure::git::GitService;
 use crate::types::{AppSettings, CopilotUsage, TicketData};
 use crate::ui::components::{
     AutocompleteInput, CopyFeedbackState, ModelDropdown, ModelDropdownEvent, ModelDropdownMode,
-    new_chat_input_state, normalize_default_model, render_active_error_banner, render_tool_header,
-    render_tool_reset_button, should_submit_chat_input, ticket_id_mode_for,
+    new_chat_input_state, normalize_default_model, render_active_error_banner,
+    render_tool_guide_button, render_tool_header, render_tool_reset_button,
+    should_submit_chat_input, ticket_id_mode_for,
 };
 
 use state::{ElaboratorStage, FeedItem, RetryableTurn, TurnRollbackSnapshot};
@@ -261,6 +262,11 @@ impl Render for StoryElaboratorView {
         let app_state_for_header = self.app_state.clone();
         let reset_state = self.reset_state(cx);
         let view_for_reset = cx.entity();
+        let guide_btn = render_tool_guide_button(
+            "elab-header-guide",
+            ActiveView::StoryElaborator,
+            self.app_state.clone(),
+        );
 
         let header_actions = h_flex()
             .items_center()
@@ -289,6 +295,7 @@ impl Render for StoryElaboratorView {
                     });
                 },
             ))
+            .children(guide_btn)
             .into_any_element();
 
         v_flex()

@@ -17,6 +17,7 @@ pub fn tool_guide_for(view: ActiveView) -> Option<&'static ToolGuide> {
             Some(&crate::features::incident_report_assistant::guide::GUIDE)
         }
         ActiveView::StoryWriter => Some(&crate::features::story_writer::guide::GUIDE),
+        ActiveView::StoryElaborator => Some(&crate::features::story_elaborator::guide::GUIDE),
         ActiveView::TestCaseWriter => Some(&crate::features::test_case_writer::guide::GUIDE),
         _ => None,
     }
@@ -85,6 +86,11 @@ mod tests {
     #[test]
     fn story_writer_guide_has_two_non_empty_steps() {
         assert_valid_guide(ActiveView::StoryWriter, 2);
+    }
+
+    #[test]
+    fn story_elaborator_guide_has_two_non_empty_steps() {
+        assert_valid_guide(ActiveView::StoryElaborator, 2);
     }
 
     #[test]
