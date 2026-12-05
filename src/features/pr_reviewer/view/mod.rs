@@ -40,7 +40,7 @@ use crate::types::{
 };
 use crate::ui::components::{
     ModelDropdown, ModelDropdownEvent, ModelDropdownMode, normalize_default_model,
-    render_tool_header, render_tool_reset_button,
+    render_tool_guide_button, render_tool_header, render_tool_reset_button,
 };
 
 use state::{
@@ -407,6 +407,11 @@ impl Render for PrReviewerView {
         let app_state_for_header = self.app_state.clone();
         let reset_state = self.reset_state(cx);
         let view_for_reset = cx.entity();
+        let guide_btn = render_tool_guide_button(
+            "pr-header-guide",
+            ActiveView::PrReviewer,
+            self.app_state.clone(),
+        );
 
         let header_actions = h_flex()
             .items_center()
@@ -456,6 +461,7 @@ impl Render for PrReviewerView {
                     });
                 },
             ))
+            .children(guide_btn)
             .into_any_element();
 
         let body: AnyElement = match (self.stage, self.active_session.as_ref()) {

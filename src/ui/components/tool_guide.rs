@@ -490,12 +490,179 @@ static CODE_EXPLAINER_GUIDE: ToolGuide = ToolGuide {
     steps: CODE_EXPLAINER_STEPS,
 };
 
+static PR_REVIEWER_STEPS: &[ToolGuideStep] = &[
+    ToolGuideStep {
+        nav_label: "Overview",
+        title: "How PR Reviewer Works",
+        summary: "PR Reviewer runs targeted, multi-phase local code reviews against Azure DevOps or GitHub pull requests, followed by an optional AI Critic pass before you post any comments.",
+        icon: LucideIcon::GitPullRequest,
+        flow_stages: &[
+            "1. Select PR",
+            "2. Configure",
+            "3. Run Phases",
+            "4. Critic & Post",
+        ],
+        items: &[
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Plug),
+                title: "Connect & Pick a PR",
+                description: "Configure Azure DevOps or GitHub in Settings > Connectors, then pick a PR from Assigned to Me, Created by Me, All Active PRs, or Manual ID/URL.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::GitMerge),
+                title: "Automatic Repo Checkout & Cleanup",
+                description: "Point to your local clone (remembered per repository). Stitch checks out the PR into an isolated temporary Git worktree when Git Worktree Support is enabled—or locally otherwise—and cleans up automatically.",
+            },
+            GuideCalloutItem {
+                badge: None,
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Layers),
+                title: "Parallel Multi-Phase Execution",
+                description: "Instead of one broad prompt, focused Markdown phases run in parallel against only the files matching each phase's glob filters, skipping irrelevant phases automatically.",
+            },
+        ],
+        tip: Some(
+            "Reviews keep running in the background if you switch tools, and Stitch sends a desktop notification when finished if the window is unfocused.",
+        ),
+    },
+    ToolGuideStep {
+        nav_label: "Phases & Setup",
+        title: "Customizing Phases, Personas & Options",
+        summary: "Review rules live locally on disk so every engineer can tailor checks, models, and tone to their workflow.",
+        icon: LucideIcon::SlidersHorizontal,
+        flow_stages: &[],
+        items: &[
+            GuideCalloutItem {
+                badge: Some(("~/.stitch/pr-reviewer", GuideBadgeTone::Primary)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::FolderOpen),
+                title: "Markdown Phases & Templates",
+                description: "Place .md phase files in phases/ (YAML frontmatter for title, group, include/exclude globs, model, attach, and template) and optional config.json for group ordering or criticInstruction. Use Open Phases Folder and Reload Phases in the header.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Groups & Critic", GuideBadgeTone::Indigo)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::List),
+                title: "Toggle Phases & Critic",
+                description: "Enable or disable entire phase groups, individual phases, and the Critic pass under Active Review Phases. Phases referencing an unavailable model are automatically unchecked.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Up to 5 Personas", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Users),
+                title: "Personas, Model & Parallelism",
+                description: "Define up to 5 personas in Settings > PR Reviewer to shape tone and focus—your chosen persona is remembered per PR author. Adjust Copilot Model, Review Agent Parallelism, and Specific Instructions per run.",
+            },
+            GuideCalloutItem {
+                badge: Some(("description / story", GuideBadgeTone::Green)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::FileText),
+                title: "Attach PR & Story Context",
+                description: "Phases with attach: description or story pull in the PR description, linked work items or issues, and referenced docs so Copilot can verify requirements.",
+            },
+        ],
+        tip: Some(
+            "Keep each phase narrow and focused on one concern—Stitch tells Copilot to ignore out-of-scope issues to reduce duplicate or noisy comments.",
+        ),
+    },
+    ToolGuideStep {
+        nav_label: "AI Critic",
+        title: "Understanding the AI Critic Pass",
+        summary: "When Critic is enabled, a lead-reviewer pass runs after all phases finish to validate, deduplicate, and check existing PR threads before presenting comments.",
+        icon: LucideIcon::UserCheck,
+        flow_stages: &[],
+        items: &[
+            GuideCalloutItem {
+                badge: Some(("Approved", GuideBadgeTone::Green)),
+                badge_placement: GuideBadgePlacement::LeadingFixed,
+                icon: None,
+                title: "Verified Draft Comment",
+                description: "Confirmed in scope, accurate, and ready to review or post as-is.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Edited", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::LeadingFixed,
+                icon: None,
+                title: "Edited by Critic",
+                description: "Refined for clarity, accuracy, or persona tone while keeping the core issue.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Merged", GuideBadgeTone::Primary)),
+                badge_placement: GuideBadgePlacement::LeadingFixed,
+                icon: None,
+                title: "Merged by Critic",
+                description: "Combines overlapping findings from multiple phases into a single comment.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Reply", GuideBadgeTone::Indigo)),
+                badge_placement: GuideBadgePlacement::LeadingFixed,
+                icon: None,
+                title: "Reply to Existing Thread",
+                description: "Suggests replying to an existing PR thread instead of opening a duplicate (reactivating resolved threads when an issue persists).",
+            },
+        ],
+        tip: Some(
+            "Dropped findings appear under Rejected Comments (expandable with the Critic's reason). Switch between Critiqued and Unvalidated in the Review Comments header anytime.",
+        ),
+    },
+    ToolGuideStep {
+        nav_label: "Review & Post",
+        title: "Inspecting Progress & Posting Comments",
+        summary: "Nothing is posted automatically. Track live phase progress on the left, inspect each comment with its code context on the right, and choose what to publish.",
+        icon: LucideIcon::Send,
+        flow_stages: &[],
+        items: &[
+            GuideCalloutItem {
+                badge: Some(("Changed Files", GuideBadgeTone::Primary)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Bot),
+                title: "Live Progress & Diff Overview",
+                description: "Monitor Prepare Repository, parallel phase statuses, and Critic progress. Expand Changed Files to inspect the PR diff or Details in the top bar for run settings.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Post / Reply", GuideBadgeTone::Green)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::Send),
+                title: "Publish Comments to the PR",
+                description: "Click Post (or Reply on existing threads) to publish inline or general comments to Azure DevOps or GitHub. Posted cards collapse as Posted to PR.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Edit / Dismiss", GuideBadgeTone::Indigo)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::SquarePen),
+                title: "Refine or Skip Drafts",
+                description: "Click Edit on any card to tweak the Markdown body in a modal before posting, or click Dismiss to collapse comments you want to skip.",
+            },
+            GuideCalloutItem {
+                badge: Some(("Cancel / Re-run", GuideBadgeTone::Amber)),
+                badge_placement: GuideBadgePlacement::Trailing,
+                icon: Some(LucideIcon::RotateCw),
+                title: "Control & Recovery Actions",
+                description: "Click Cancel while running to abort safely, Re-run or Edit Setup after finishing, or Clean Checkout if a recovery cleanup button appears.",
+            },
+        ],
+        tip: Some(
+            "If your local repo has uncommitted changes without worktrees enabled, Stitch alerts you before checkout so your work stays safe. Reopen this guide anytime via the ? button in the header.",
+        ),
+    },
+];
+
+static PR_REVIEWER_GUIDE: ToolGuide = ToolGuide {
+    title: "PR Reviewer Guide",
+    steps: PR_REVIEWER_STEPS,
+};
+
 pub fn tool_guide_for(view: ActiveView) -> Option<&'static ToolGuide> {
     match view {
         ActiveView::TShirtEstimator => Some(&TSHIRT_ESTIMATOR_GUIDE),
         ActiveView::SolutionDesigner => Some(&SOLUTION_DESIGNER_GUIDE),
         ActiveView::DiagramBuilder => Some(&DIAGRAM_BUILDER_GUIDE),
         ActiveView::CodeExplainer => Some(&CODE_EXPLAINER_GUIDE),
+        ActiveView::PrReviewer => Some(&PR_REVIEWER_GUIDE),
         _ => None,
     }
 }
@@ -1018,6 +1185,26 @@ mod tests {
         let guide = tool_guide_for(ActiveView::CodeExplainer).expect("code explainer guide");
         assert!(!guide.title.trim().is_empty());
         assert_eq!(guide.steps.len(), 2);
+        assert!(!guide.steps[0].flow_stages.is_empty());
+
+        for step in guide.steps {
+            assert!(!step.nav_label.trim().is_empty());
+            assert!(!step.title.trim().is_empty());
+            assert!(!step.summary.trim().is_empty());
+            assert!(!step.items.is_empty());
+            for item in step.items {
+                assert!(!item.title.trim().is_empty());
+                assert!(!item.description.trim().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn pr_reviewer_guide_has_four_non_empty_steps() {
+        assert!(has_tool_guide(ActiveView::PrReviewer));
+        let guide = tool_guide_for(ActiveView::PrReviewer).expect("pr reviewer guide");
+        assert!(!guide.title.trim().is_empty());
+        assert_eq!(guide.steps.len(), 4);
         assert!(!guide.steps[0].flow_stages.is_empty());
 
         for step in guide.steps {
