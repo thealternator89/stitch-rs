@@ -24,7 +24,7 @@ use crate::infrastructure::runtime::spawn_tokio;
 use crate::infrastructure::updater::UpdateStatus;
 use crate::types::{CopilotAuthStatus, ThemeMode};
 use crate::ui::components::auth_modal::open_copilot_auth_modal;
-use crate::ui::components::{open_update_modal, render_usage_stats_toast};
+use crate::ui::components::{open_tool_guide_modal, open_update_modal, render_usage_stats_toast};
 use crate::ui::landing::render_landing_page;
 
 const REPORT_ISSUE_URL: &str = "https://github.com/thealternator89/stitch-rs/issues";
@@ -228,14 +228,20 @@ impl WorkspaceShell {
         let is_running = state.is_task_running(view);
         let app_state = self.app_state.clone();
 
+        let app_state_for_click = app_state.clone();
         let mut item = SidebarMenuItem::new(view.label())
             .icon(Icon::new(view.icon()).small())
             .active(is_active)
-            .on_click(move |_, _, cx| {
-                app_state.update(cx, |state, cx| {
+            .on_click(move |_, window, cx| {
+                let should_open_guide = app_state_for_click.update(cx, |state, cx| {
                     state.set_active_view(view);
+                    let should_open = state.should_auto_open_tool_guide(view);
                     cx.notify();
+                    should_open
                 });
+                if should_open_guide {
+                    open_tool_guide_modal(view, app_state_for_click.clone(), window, cx);
+                }
             });
 
         if is_running {

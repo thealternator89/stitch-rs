@@ -9,6 +9,7 @@ pub mod page_header;
 pub mod session_context;
 pub mod ticket_card;
 pub mod timeout_modal;
+pub mod tool_guide;
 pub mod tool_reset;
 pub mod update_modal;
 pub mod usage_toast;
@@ -38,6 +39,7 @@ pub use session_context::{
 };
 pub use ticket_card::{render_fetched_ticket_card, ticket_id_mode_for};
 pub use timeout_modal::open_timeout_modal;
+pub use tool_guide::{has_tool_guide, open_tool_guide_modal, render_tool_guide_button};
 pub use tool_reset::{
     ResetState, normalize_default_model, open_reset_confirm_modal, render_tool_reset_button,
 };

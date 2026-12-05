@@ -44,6 +44,7 @@ impl SettingsView {
             .child(self.render_theme_card(&theme, cx))
             .child(self.render_worktree_card(&theme, cx))
             .child(self.render_solution_design_card(&theme, cx))
+            .child(self.render_tool_guides_card(&theme, cx))
             .child(self.render_updates_card(&theme, cx))
     }
 
@@ -376,6 +377,112 @@ impl SettingsView {
                                 })),
                         )
                     }),
+            )
+    }
+
+    fn render_tool_guides_card(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let tool_guides = &self.app_state.read(cx).settings.tool_guides;
+        let show_on_first_visit = tool_guides.show_on_first_visit;
+        let seen_count = tool_guides.seen_tools.len();
+        let app_state_for_switch = self.app_state.clone();
+        let app_state_for_reset = self.app_state.clone();
+
+        let seen_label = match seen_count {
+            0 => "No tool guides marked as seen yet.".to_string(),
+            1 => "1 tool guide marked as seen.".to_string(),
+            n => format!("{n} tool guides marked as seen."),
+        };
+
+        v_flex()
+            .p_5()
+            .gap_4()
+            .rounded(theme.radius_lg)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.sidebar)
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Tool Guides"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child("Control first-time walkthrough guides across Stitch tools."),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .w_full()
+                    .child(
+                        v_flex()
+                            .gap_0p5()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("Show tool guides on first visit"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child("Automatically open a walkthrough guide the first time you visit a tool."),
+                            ),
+                    )
+                    .child(
+                        div().flex_shrink_0().child(
+                            Switch::new("tool-guides-first-visit-switch")
+                                .checked(show_on_first_visit)
+                                .on_change(move |checked, _, cx| {
+                                    app_state_for_switch.update(cx, |state, cx| {
+                                        state.set_show_tool_guides_on_first_visit(*checked);
+                                        cx.notify();
+                                    });
+                                }),
+                        ),
+                    ),
+            )
+            .child(div().h(px(1.)).w_full().bg(theme.border))
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .p_3()
+                    .rounded(theme.radius)
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(seen_label),
+                    )
+                    .child(
+                        Button::new("reset-seen-tool-guides")
+                            .small()
+                            .disabled(seen_count == 0)
+                            .icon(Icon::new(LucideIcon::RotateCcw).xsmall())
+                            .label("Reset Seen Guides")
+                            .on_click(move |_, _, cx| {
+                                app_state_for_reset.update(cx, |state, cx| {
+                                    state.reset_seen_tool_guides();
+                                    cx.notify();
+                                });
+                            }),
+                    ),
             )
     }
 

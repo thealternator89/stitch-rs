@@ -151,6 +151,29 @@ impl ActiveView {
             Self::Settings => LucideIcon::Settings,
         }
     }
+
+    pub fn guide_key(self) -> &'static str {
+        match self {
+            Self::TShirtEstimator => "tshirt_estimator",
+            Self::CodeExplainer => "code_explainer",
+            Self::SolutionDesigner => "solution_designer",
+            Self::DiagramBuilder => "diagram_builder",
+            Self::StoryWriter => "story_writer",
+            Self::TestCaseWriter => "test_case_writer",
+            Self::StoryElaborator => "story_elaborator",
+            Self::PrReviewer => "pr_reviewer",
+            Self::IncidentReportAssistant => "incident_report_assistant",
+            Self::UsageHistory => "usage_history",
+            Self::Settings => "settings",
+        }
+    }
+}
+
+/// Active step state for the currently open Tool Guide walkthrough modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuideModalState {
+    pub view: ActiveView,
+    pub step: usize,
 }
 
 /// Global application state holding settings, Copilot status/models, and one singleton `Entity<T>` per view.
@@ -174,6 +197,7 @@ pub struct AppState {
     pub models_error: Option<String>,
     pub startup_auth_modal_shown: bool,
     pub auth_modal_open: bool,
+    pub guide_modal_state: Option<GuideModalState>,
     pub github_login_state: GitHubLoginState,
     pub github_login_cancel: Option<tokio::sync::watch::Sender<bool>>,
     pub has_stored_github_oauth_token: bool,
@@ -344,6 +368,7 @@ impl AppState {
                 models_error: None,
                 startup_auth_modal_shown: false,
                 auth_modal_open: false,
+                guide_modal_state: None,
                 github_login_state: GitHubLoginState::Idle,
                 github_login_cancel: None,
                 has_stored_github_oauth_token,
@@ -373,6 +398,48 @@ impl AppState {
 
     pub fn set_active_view(&mut self, view: ActiveView) {
         self.active_view = Some(view);
+    }
+
+    pub fn has_seen_tool_guide(&self, view: ActiveView) -> bool {
+        let key = view.guide_key();
+        self.settings
+            .tool_guides
+            .seen_tools
+            .iter()
+            .any(|seen| seen == key)
+    }
+
+    pub fn should_auto_open_tool_guide(&self, view: ActiveView) -> bool {
+        self.settings.tool_guides.show_on_first_visit
+            && !self.has_seen_tool_guide(view)
+            && crate::ui::components::has_tool_guide(view)
+            && !self.auth_modal_open
+            && self.guide_modal_state.is_none()
+    }
+
+    pub fn mark_tool_guide_seen(&mut self, view: ActiveView) {
+        let key = view.guide_key();
+        if self.has_seen_tool_guide(view) {
+            return;
+        }
+        self.settings.tool_guides.seen_tools.push(key.to_string());
+        if let Err(err) = self.save_settings() {
+            eprintln!("Warning: failed to save seen tool guide ({key}): {err}");
+        }
+    }
+
+    pub fn set_show_tool_guides_on_first_visit(&mut self, enabled: bool) {
+        self.settings.tool_guides.show_on_first_visit = enabled;
+        if let Err(err) = self.save_settings() {
+            eprintln!("Warning: failed to save tool_guides.show_on_first_visit: {err}");
+        }
+    }
+
+    pub fn reset_seen_tool_guides(&mut self) {
+        self.settings.tool_guides.seen_tools.clear();
+        if let Err(err) = self.save_settings() {
+            eprintln!("Warning: failed to reset seen tool guides: {err}");
+        }
     }
 
     pub fn navigate_to_settings_tab(&mut self, tab: SettingsTab, cx: &mut App) {

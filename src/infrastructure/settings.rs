@@ -193,6 +193,21 @@ impl SettingsStore {
                     Some(stripped.to_string())
                 }
             });
+
+        let mut seen = std::collections::HashSet::new();
+        settings.tool_guides.seen_tools = settings
+            .tool_guides
+            .seen_tools
+            .drain(..)
+            .filter_map(|raw| {
+                let trimmed = raw.trim().to_string();
+                if trimmed.is_empty() || !seen.insert(trimmed.clone()) {
+                    None
+                } else {
+                    Some(trimmed)
+                }
+            })
+            .collect();
     }
 
     /// Loads `AppSettings` from disk and reads connector secrets from the OS Keychain.
@@ -602,6 +617,56 @@ mod tests {
 
         store.clear_github_oauth_token().expect("clear oauth token");
         assert_eq!(store.load_github_oauth_token().expect("load cleared"), None);
+
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::remove_dir_all(parent);
+        }
+    }
+
+    #[test]
+    fn tool_guides_settings_default_trim_and_round_trip() {
+        let path = temp_settings_path("tool-guides");
+        let store = SettingsStore::with_path_no_keychain(path.clone());
+
+        // Legacy settings JSON without `toolGuides` should default cleanly.
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("create temp dir");
+        }
+        std::fs::write(&path, r#"{"version":1}"#).expect("write legacy json");
+        let legacy_loaded = store.load();
+        assert!(legacy_loaded.tool_guides.show_on_first_visit);
+        assert!(legacy_loaded.tool_guides.seen_tools.is_empty());
+
+        let mut settings = AppSettings::default();
+        settings.tool_guides.show_on_first_visit = false;
+        settings.tool_guides.seen_tools = vec![
+            "  solution_designer ".to_string(),
+            "".to_string(),
+            "   ".to_string(),
+            "solution_designer".to_string(),
+            " diagram_builder\n".to_string(),
+        ];
+
+        store
+            .save(&mut settings)
+            .expect("save tool guides settings");
+        assert_eq!(
+            settings.tool_guides.seen_tools,
+            vec![
+                "solution_designer".to_string(),
+                "diagram_builder".to_string()
+            ]
+        );
+
+        let loaded = store.load();
+        assert!(!loaded.tool_guides.show_on_first_visit);
+        assert_eq!(
+            loaded.tool_guides.seen_tools,
+            vec![
+                "solution_designer".to_string(),
+                "diagram_builder".to_string()
+            ]
+        );
 
         if let Some(parent) = path.parent() {
             let _ = std::fs::remove_dir_all(parent);

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::component::input::{EditorState, InputEvent, InputState, TextareaState};
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, ScrollHandle,
     Styled as _, Subscription, Window, div,
@@ -28,8 +28,8 @@ use crate::infrastructure::copilot::CopilotService;
 use crate::types::{AppSettings, CopilotUsage};
 use crate::ui::components::{
     CopyFeedbackState, ModelDropdown, ModelDropdownEvent, ModelDropdownMode, new_chat_input_state,
-    normalize_default_model, render_tool_header, render_tool_reset_button,
-    should_submit_chat_input,
+    normalize_default_model, render_tool_guide_button, render_tool_header,
+    render_tool_reset_button, should_submit_chat_input,
 };
 
 use state::{
@@ -334,13 +334,26 @@ impl Render for SolutionDesignerView {
         let bg = cx.theme().background;
         let reset_state = self.reset_state();
         let view_for_reset = cx.entity();
-        let right_actions = (!reset_state.is_clean()).then(|| {
+        let reset_btn = (!reset_state.is_clean()).then(|| {
             render_tool_reset_button("sd-header-reset", reset_state, move |window, cx| {
                 view_for_reset.update(cx, |this, cx| {
                     this.request_reset(window, cx);
                 });
             })
             .into_any_element()
+        });
+        let guide_btn = render_tool_guide_button(
+            "sd-header-guide",
+            ActiveView::SolutionDesigner,
+            self.app_state.clone(),
+        );
+        let right_actions = (reset_btn.is_some() || guide_btn.is_some()).then(|| {
+            h_flex()
+                .items_center()
+                .gap_2()
+                .children(reset_btn)
+                .children(guide_btn)
+                .into_any_element()
         });
 
         v_flex()

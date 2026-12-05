@@ -55,6 +55,25 @@ pub struct AppSettings {
     pub author_personas: HashMap<String, String>,
     pub last_run_version: Option<String>,
     pub updates: UpdateSettings,
+    pub tool_guides: ToolGuideSettings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ToolGuideSettings {
+    #[serde(default = "default_true")]
+    pub show_on_first_visit: bool,
+    #[serde(default)]
+    pub seen_tools: Vec<String>,
+}
+
+impl Default for ToolGuideSettings {
+    fn default() -> Self {
+        Self {
+            show_on_first_visit: true,
+            seen_tools: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +118,7 @@ impl Default for AppSettings {
             author_personas: HashMap::new(),
             last_run_version: None,
             updates: UpdateSettings::default(),
+            tool_guides: ToolGuideSettings::default(),
         }
     }
 }
