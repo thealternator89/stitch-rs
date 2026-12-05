@@ -1,7 +1,5 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, Textarea};
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
@@ -16,7 +14,6 @@ use gpui_kit::{
 
 use crate::features::settings::SettingsTab;
 use crate::features::solution_designer::storage::{AreaStatus, GroundRulesStatus, LoadedProject};
-use crate::ui::components::render_inline_error_box;
 
 use super::SolutionDesignerView;
 use super::state::format_rfc3339_short;
@@ -110,88 +107,9 @@ impl SolutionDesignerView {
         let red = hsla(0.0, 0.78, 0.55, 1.0);
         let green = hsla(152.0 / 360.0, 0.76, 0.40, 1.0);
         let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
-        let can_start = !self.project_name_input.read(cx).value().trim().is_empty();
-
-        let left_pane = v_flex()
-            .size_full()
-            .overflow_y_scrollbar()
-            .bg(theme.sidebar)
-            .p_5()
-            .gap_4()
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Start a New Project"),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("Create a project folder and run a Ground Rules interview to define scope, constraints, and design areas."),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Project Name"),
-                    )
-                    .child(Input::new(&self.project_name_input)),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Initial Working Context"),
-                    )
-                    .child(Textarea::new(&self.initial_context_input).h(px(180.)))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("Share what you're building, key constraints, non-goals, or rough architectural thoughts."),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Copilot Model"),
-                    )
-                    .child(self.model_dropdown.clone()),
-            )
-            .when_some(self.validation_error.clone(), |col, err| {
-                col.child(render_inline_error_box(err, cx))
-            })
-            .child(
-                div().pt_1().child(
-                    Button::new("sd-start-ground-rules")
-                        .primary()
-                        .w_full()
-                        .disabled(!can_start)
-                        .icon(Icon::new(LucideIcon::Rocket).small())
-                        .label("Start Ground Rules")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.handle_create_project(window, cx);
-                        })),
-                ),
-            );
-
         let base_dir_str = base_dir.to_string_lossy().to_string();
-        let right_pane = v_flex()
+
+        v_flex()
             .size_full()
             .bg(theme.background)
             .child(
@@ -212,7 +130,7 @@ impl SolutionDesignerView {
                                 div()
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Continue Existing Project"),
+                                    .child("Projects"),
                             )
                             .child(
                                 div()
@@ -224,16 +142,32 @@ impl SolutionDesignerView {
                             ),
                     )
                     .child(
-                        Button::new("sd-refresh-projects")
-                            .ghost()
-                            .small()
-                            .disabled(self.projects_loading)
-                            .loading(self.projects_loading)
-                            .icon(Icon::new(LucideIcon::RefreshCw).small())
-                            .label("Refresh")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.refresh_projects(window, cx);
-                            })),
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .flex_shrink_0()
+                            .child(
+                                Button::new("sd-refresh-projects")
+                                    .ghost()
+                                    .small()
+                                    .disabled(self.projects_loading)
+                                    .loading(self.projects_loading)
+                                    .icon(Icon::new(LucideIcon::RefreshCw).small())
+                                    .label("Refresh")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.refresh_projects(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("sd-open-create-modal")
+                                    .primary()
+                                    .small()
+                                    .icon(Icon::new(LucideIcon::Plus).small())
+                                    .label("Create")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_create_project_modal(window, cx);
+                                    })),
+                            ),
                     ),
             )
             .child(
@@ -301,16 +235,7 @@ impl SolutionDesignerView {
                         )
                     })
                     .child(self.render_projects_list(&theme, green, amber, red, cx)),
-            );
-
-        h_resizable("solution-designer-landing-split")
-            .child(
-                resizable_panel()
-                    .size(px(390.))
-                    .size_range(px(320.)..px(540.))
-                    .child(left_pane),
             )
-            .child(resizable_panel().child(right_pane))
             .into_any_element()
     }
 
@@ -355,24 +280,47 @@ impl SolutionDesignerView {
 
         if self.projects.is_empty() {
             return v_flex()
-                .py_12()
+                .w_full()
+                .py_16()
                 .items_center()
                 .justify_center()
-                .gap_2()
-                .child(Icon::new(LucideIcon::Folder).large().text_color(theme.muted_foreground))
+                .gap_3()
                 .child(
                     div()
-                        .text_sm()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(52.))
+                        .rounded(theme.radius_lg)
+                        .bg(theme.secondary)
+                        .text_color(theme.primary)
+                        .child(Icon::new(LucideIcon::Folder).large()),
+                )
+                .child(
+                    div()
+                        .text_base()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("No Solution Design Projects Yet"),
                 )
                 .child(
                     div()
-                        .max_w(px(380.))
+                        .max_w(px(420.))
                         .text_center()
-                        .text_xs()
+                        .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child("Create your first project on the left to kick off a Ground Rules interview."),
+                        .child("Create your first project to kick off a Ground Rules interview and organize your solution design areas."),
+                )
+                .child(
+                    div().pt_1().child(
+                        Button::new("sd-empty-create-project")
+                            .primary()
+                            .large()
+                            .icon(Icon::new(LucideIcon::Plus).small())
+                            .label("Create new Project")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_create_project_modal(window, cx);
+                            })),
+                    ),
                 )
                 .into_any_element();
         }

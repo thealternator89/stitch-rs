@@ -1,18 +1,150 @@
+use std::cell::Cell;
+
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    Context, ParentElement as _, Styled as _, Window, div, hsla, prelude::FluentBuilder as _, px,
+    Context, Focusable as _, FontWeight, ParentElement as _, Styled as _, Window, div, hsla,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::features::solution_designer::storage::{LoadedProject, os_trash_name};
+use crate::ui::components::render_inline_error_box;
 
 use super::SolutionDesignerView;
 use super::state::{LeaveInterviewCallback, WorkspaceStage};
 
 impl SolutionDesignerView {
+    pub(super) fn open_create_project_modal(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.validation_error = None;
+        let view = cx.entity();
+        let initial_focus = Cell::new(true);
+
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let (project_name_input, initial_context_input, model_dropdown, validation_error) = {
+                let state = view.read(cx);
+                (
+                    state.project_name_input.clone(),
+                    state.initial_context_input.clone(),
+                    state.model_dropdown.clone(),
+                    state.validation_error.clone(),
+                )
+            };
+
+            if initial_focus.replace(false) {
+                project_name_input.focus_handle(cx).focus(window, cx);
+            }
+
+            let theme = cx.theme().clone();
+            let can_start = !project_name_input.read(cx).value().trim().is_empty();
+            let view_for_submit = view.clone();
+
+            dialog
+                .w(px(540.))
+                .overlay_closable(true)
+                .close_button(true)
+                .title(
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(LucideIcon::Rocket)
+                                .with_size(Size::Medium)
+                                .text_color(theme.primary),
+                        )
+                        .child("Start a New Project"),
+                )
+                .child(
+                    v_flex()
+                        .gap_4()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child("Create a project folder and run a Ground Rules interview to define scope, constraints, and design areas."),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child("Project Name"),
+                                )
+                                .child(Input::new(&project_name_input)),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child("Initial Working Context"),
+                                )
+                                .child(Textarea::new(&initial_context_input).h(px(160.)))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("Share what you're building, key constraints, non-goals, or rough architectural thoughts."),
+                                ),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child("Copilot Model"),
+                                )
+                                .child(model_dropdown),
+                        )
+                        .when_some(validation_error, |col, err| {
+                            col.child(render_inline_error_box(err, cx))
+                        }),
+                )
+                .footer(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("sd-create-project-cancel")
+                                .ghost()
+                                .label("Cancel")
+                                .on_click(|_, window, cx| {
+                                    window.close_dialog(cx);
+                                }),
+                        )
+                        .child(
+                            Button::new("sd-start-ground-rules")
+                                .primary()
+                                .disabled(!can_start)
+                                .icon(Icon::new(LucideIcon::Rocket).small())
+                                .label("Start Ground Rules")
+                                .on_click(move |_, window, cx| {
+                                    let created = view_for_submit
+                                        .update(cx, |this, cx| this.handle_create_project(window, cx));
+                                    if created {
+                                        window.close_dialog(cx);
+                                    }
+                                }),
+                        ),
+                )
+        });
+    }
+
     pub(super) fn open_leave_interview_modal(
         &mut self,
         discard_label: &'static str,

@@ -200,8 +200,11 @@ impl SolutionDesignerView {
             cx.notify();
         });
 
-        let project_name_sub = cx.subscribe(&project_name_input, |_, _, event, cx| {
+        let project_name_sub = cx.subscribe(&project_name_input, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
+                if this.screen == ViewScreen::Landing && this.validation_error.is_some() {
+                    this.validation_error = None;
+                }
                 cx.notify();
             }
         });

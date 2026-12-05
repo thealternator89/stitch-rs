@@ -92,7 +92,7 @@ impl SolutionDesignerView {
             .detach();
     }
 
-    pub(super) fn handle_create_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn handle_create_project(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(base_dir) = self
             .app_state
             .read(cx)
@@ -103,14 +103,14 @@ impl SolutionDesignerView {
             self.validation_error =
                 Some("Please configure a Solution Design Directory first.".to_string());
             cx.notify();
-            return;
+            return false;
         };
 
         let name = self.project_name_input.read(cx).value().trim().to_string();
         if name.is_empty() {
             self.validation_error = Some("Please enter a project name.".to_string());
             cx.notify();
-            return;
+            return false;
         }
         let initial_context = self.initial_context_input.read(cx).value().to_string();
 
@@ -141,10 +141,12 @@ impl SolutionDesignerView {
                     .update(cx, |editor, cx| editor.set_value("", window, cx));
                 self.refresh_projects(window, cx);
                 self.start_ground_rules_session(&project, false, window, cx);
+                true
             }
             Err(err) => {
                 self.validation_error = Some(err.to_string());
                 cx.notify();
+                false
             }
         }
     }
