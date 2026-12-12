@@ -18,6 +18,16 @@ fn normalize_secret(value: Option<String>) -> Option<String> {
         .map(str::to_string)
 }
 
+pub fn default_data_local_dir() -> PathBuf {
+    directories::ProjectDirs::from("com", "stitch", "Stitch")
+        .map(|d| d.data_local_dir().to_path_buf())
+        .unwrap_or_else(|| {
+            std::env::var_os("HOME")
+                .map(|h| PathBuf::from(h).join(".stitch"))
+                .unwrap_or_else(|| PathBuf::from(".stitch"))
+        })
+}
+
 /// Persists non-secret preferences to `settings.json` and secrets to the OS Keychain.
 pub struct SettingsStore {
     config_path: PathBuf,
@@ -28,13 +38,7 @@ pub struct SettingsStore {
 
 impl SettingsStore {
     pub fn new() -> Self {
-        let dir = directories::ProjectDirs::from("com", "stitch", "Stitch")
-            .map(|d| d.data_local_dir().to_path_buf())
-            .unwrap_or_else(|| {
-                std::env::var_os("HOME")
-                    .map(|h| PathBuf::from(h).join(".stitch"))
-                    .unwrap_or_else(|| PathBuf::from(".stitch"))
-            });
+        let dir = default_data_local_dir();
 
         Self {
             config_path: dir.join("settings.json"),

@@ -20,6 +20,8 @@ use crate::ui::components::bind_chat_input_keys;
 actions!(stitch, [Quit]);
 
 fn main() {
+    crate::infrastructure::notifications::register_platform_app_identity();
+
     gpui_kit::application().with_assets(AppAssets).run(|cx| {
         gpui_kit::init(cx);
         bind_chat_input_keys(cx);

@@ -1,4 +1,10 @@
 pub const APP_VERSION: &str = env!("STITCH_APP_VERSION");
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub const APP_DISPLAY_NAME: &str = "Stitch";
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub const WINDOWS_APP_USER_MODEL_ID: &str = "nz.thealternator.Stitch";
+
 pub const UPDATE_MANIFEST_URL: &str =
     "https://github.com/thealternator89/stitch-rs/releases/latest/download/update-manifest.json";
 
