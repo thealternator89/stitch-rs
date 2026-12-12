@@ -8,4 +8,5 @@ pub mod providers;
 pub mod runtime;
 pub mod settings;
 pub mod sleep_guard;
+pub mod stitch_review_detector;
 pub mod updater;

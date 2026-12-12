@@ -661,6 +661,7 @@ impl PrReviewerView {
         self.review_error = None;
         self.post_error = None;
         self.pr_list_error = None;
+        self.stitch_review_warning_dismissed = false;
         self.repo_path_modified = false;
         self.show_diff_files = false;
 

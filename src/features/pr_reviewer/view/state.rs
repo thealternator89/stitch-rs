@@ -306,6 +306,21 @@ pub(super) fn split_display_path(file: &str, line: Option<usize>) -> (Option<Str
     (None, format_path_label(file, line))
 }
 
+pub(super) fn update_stitch_review_running_state(
+    running: &mut bool,
+    warning_dismissed: &mut bool,
+    next_running: bool,
+) -> bool {
+    if *running == next_running {
+        return false;
+    }
+    *running = next_running;
+    if !next_running {
+        *warning_dismissed = false;
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,5 +429,44 @@ mod tests {
             split_display_path("src/dir/", None),
             (None, "src/dir/".to_string())
         );
+    }
+
+    #[test]
+    fn update_stitch_review_running_state_tracks_changes_and_resets_dismissal() {
+        let mut running = false;
+        let mut dismissed = false;
+
+        assert!(!update_stitch_review_running_state(
+            &mut running,
+            &mut dismissed,
+            false
+        ));
+        assert!(!running);
+        assert!(!dismissed);
+
+        assert!(update_stitch_review_running_state(
+            &mut running,
+            &mut dismissed,
+            true
+        ));
+        assert!(running);
+        assert!(!dismissed);
+
+        dismissed = true;
+        assert!(!update_stitch_review_running_state(
+            &mut running,
+            &mut dismissed,
+            true
+        ));
+        assert!(running);
+        assert!(dismissed);
+
+        assert!(update_stitch_review_running_state(
+            &mut running,
+            &mut dismissed,
+            false
+        ));
+        assert!(!running);
+        assert!(!dismissed);
     }
 }

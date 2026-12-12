@@ -12,6 +12,7 @@ mod workspace_pane;
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -23,8 +24,8 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
+    Render, Styled as _, Subscription, Task, Window, div, hsla, prelude::FluentBuilder as _, px,
 };
 use tokio::sync::watch;
 
@@ -34,6 +35,8 @@ use crate::features::pr_reviewer::service::PrReviewerService;
 use crate::features::settings::SettingsTab;
 use crate::infrastructure::copilot::CopilotService;
 use crate::infrastructure::git::GitService;
+use crate::infrastructure::runtime::spawn_tokio;
+use crate::infrastructure::stitch_review_detector::is_stitch_review_running;
 use crate::types::{
     AppSettings, CopilotUsage, PhaseProgress, PrMetadata, ReviewComment, ReviewPersona,
     max_parallelism_limit, resolve_effective_parallelism, system_cpu_count,
@@ -46,7 +49,10 @@ use crate::ui::components::{
 use state::{
     ActiveReviewSession, CommentViewMode, PersonaOption, PhaseChecklistItem, PrSelectorTab,
     ReviewerStage, build_persona_options, is_code_source_configured, pr_author_key,
+    update_stitch_review_running_state,
 };
+
+const STITCH_REVIEW_POLL_INTERVAL: Duration = Duration::from_secs(4);
 
 pub struct PrReviewerView {
     app_state: Entity<AppState>,
@@ -113,6 +119,9 @@ pub struct PrReviewerView {
     post_gen: u64,
     review_error: Option<String>,
     post_error: Option<String>,
+    stitch_review_running: bool,
+    stitch_review_warning_dismissed: bool,
+    stitch_review_poll_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -319,10 +328,19 @@ impl PrReviewerView {
             if is_active && code_ready && !this.initial_prs_loaded && !this.is_loading_prs {
                 this.load_project_prs(window, cx);
             }
+            this.sync_stitch_review_polling(is_active, window, cx);
             cx.notify();
         });
 
-        Self {
+        let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active()
+                && this.app_state.read(cx).active_view == Some(ActiveView::PrReviewer)
+            {
+                this.refresh_stitch_review_status_once(window, cx);
+            }
+        });
+
+        let mut view = Self {
             app_state,
             git_service,
             pr_service,
@@ -383,6 +401,9 @@ impl PrReviewerView {
             post_gen: 0,
             review_error: None,
             post_error: None,
+            stitch_review_running: false,
+            stitch_review_warning_dismissed: false,
+            stitch_review_poll_task: None,
             _subscriptions: vec![
                 search_sub,
                 manual_sub,
@@ -392,8 +413,141 @@ impl PrReviewerView {
                 slider_sub,
                 persona_sub,
                 state_sub,
+                activation_sub,
             ],
+        };
+
+        if view.app_state.read(cx).active_view == Some(ActiveView::PrReviewer) {
+            view.sync_stitch_review_polling(true, window, cx);
         }
+
+        view
+    }
+
+    fn sync_stitch_review_polling(
+        &mut self,
+        is_active: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !is_active {
+            self.stitch_review_poll_task = None;
+            return;
+        }
+        if self.stitch_review_poll_task.is_some() {
+            return;
+        }
+
+        let view = cx.entity();
+        self.stitch_review_poll_task = Some(window.spawn(cx, async move |cx| {
+            loop {
+                let running = spawn_tokio(async {
+                    tokio::task::spawn_blocking(is_stitch_review_running)
+                        .await
+                        .unwrap_or(false)
+                })
+                .await
+                .unwrap_or(false);
+
+                let should_continue = cx
+                    .update(|_, cx| {
+                        view.update(cx, |this, cx| {
+                            if update_stitch_review_running_state(
+                                &mut this.stitch_review_running,
+                                &mut this.stitch_review_warning_dismissed,
+                                running,
+                            ) {
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .is_ok();
+                if !should_continue {
+                    break;
+                }
+
+                cx.background_executor()
+                    .timer(STITCH_REVIEW_POLL_INTERVAL)
+                    .await;
+            }
+        }));
+    }
+
+    fn refresh_stitch_review_status_once(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        window
+            .spawn(cx, async move |cx| {
+                let running = spawn_tokio(async {
+                    tokio::task::spawn_blocking(is_stitch_review_running)
+                        .await
+                        .unwrap_or(false)
+                })
+                .await
+                .unwrap_or(false);
+
+                let _ = cx.update(|_, cx| {
+                    view.update(cx, |this, cx| {
+                        if update_stitch_review_running_state(
+                            &mut this.stitch_review_running,
+                            &mut this.stitch_review_warning_dismissed,
+                            running,
+                        ) {
+                            cx.notify();
+                        }
+                    });
+                });
+            })
+            .detach();
+    }
+
+    fn render_stitch_review_running_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let amber = hsla(38.0 / 360.0, 0.92, 0.50, 1.0);
+
+        h_flex()
+            .w_full()
+            .px_6()
+            .py_2p5()
+            .gap_3()
+            .items_center()
+            .border_b_1()
+            .border_color(amber.opacity(0.35))
+            .bg(amber.opacity(0.08))
+            .child(
+                Icon::new(LucideIcon::TriangleAlert)
+                    .small()
+                    .text_color(amber)
+                    .flex_shrink_0(),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(amber)
+                            .child("Stitch Review is currently running"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.foreground)
+                            .child("Stitch Review is already running in the background. Running PR reviews in both apps at the same time may cause duplicate reviews, local Git checkout conflicts, or extra Copilot usage."),
+                    ),
+            )
+            .child(
+                Button::new("pr-dismiss-stitch-review-warning")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(LucideIcon::X).xsmall())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.stitch_review_warning_dismissed = true;
+                        cx.notify();
+                    })),
+            )
     }
 }
 
@@ -485,6 +639,10 @@ impl Render for PrReviewerView {
                 Some(header_actions),
                 cx,
             ))
+            .when(
+                self.stitch_review_running && !self.stitch_review_warning_dismissed,
+                |col| col.child(self.render_stitch_review_running_banner(cx)),
+            )
             .child(div().flex_1().min_h_0().w_full().child(body))
     }
 }

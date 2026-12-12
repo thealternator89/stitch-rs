@@ -4,6 +4,12 @@ pub const APP_VERSION: &str = env!("STITCH_APP_VERSION");
 pub const APP_DISPLAY_NAME: &str = "Stitch";
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub const WINDOWS_APP_USER_MODEL_ID: &str = "nz.thealternator.Stitch";
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub const STITCH_REVIEW_WINDOWS_RUNNING_EVENT_NAME: &str =
+    "Local\\nz.thealternator.StitchReview.Running";
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub const STITCH_REVIEW_WINDOWS_EXE_NAME: &str = "stitch-review-rs.exe";
+pub const STITCH_REVIEW_RUNNING_LOCK_FILE_NAME: &str = "running.lock";
 
 pub const UPDATE_MANIFEST_URL: &str =
     "https://github.com/thealternator89/stitch-rs/releases/latest/download/update-manifest.json";
