@@ -13,7 +13,7 @@ use crate::features::solution_designer::prompts::{
 use crate::features::solution_designer::storage::{DesignArea, LoadedProject, ReportedArea};
 use crate::features::story_elaborator::service::merge_usage;
 use crate::infrastructure::copilot::{
-    CopilotService, SessionOptions, StreamError, StreamEvent, TurnCancelSlot,
+    CopilotService, ManagedSession, SessionOptions, StreamError, StreamEvent, TurnCancelSlot,
     create_report_intent_tool, resolve_model_override,
 };
 use crate::infrastructure::runtime::runtime;
@@ -179,7 +179,7 @@ struct ActiveDesignEntry {
     session_id: u64,
     cancel_tx: watch::Sender<bool>,
     turn_cancel: TurnCancelSlot,
-    session: Arc<Mutex<Option<Arc<Session>>>>,
+    session: Arc<Mutex<Option<Arc<ManagedSession>>>>,
     cumulative_usage: Arc<Mutex<CopilotUsage>>,
     turn_lock: Arc<Mutex<()>>,
 }

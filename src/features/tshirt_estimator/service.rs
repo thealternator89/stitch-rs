@@ -298,7 +298,7 @@ async fn run_estimation_task(
         })
         .await;
 
-    let _ = session.disconnect().await;
+    session.close().await;
     if let Some((root, wt)) = created_worktree {
         git.remove_worktree(Some(&root), &wt).await;
     }

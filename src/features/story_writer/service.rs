@@ -125,7 +125,7 @@ async fn run_story_generation_task(
     })
     .await;
 
-    let _ = session.disconnect().await;
+    session.close().await;
 
     match stream_res {
         Ok(usage) => StoryGenerationStreamEvent::Completed { story_count, usage },

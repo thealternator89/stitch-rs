@@ -14,7 +14,7 @@ use crate::features::diagram_builder::renderer::{
 };
 use crate::features::story_elaborator::service::merge_usage;
 use crate::infrastructure::copilot::{
-    CopilotService, SessionOptions, StreamError, TurnCancelGuard, TurnCancelSlot,
+    CopilotService, ManagedSession, SessionOptions, StreamError, TurnCancelGuard, TurnCancelSlot,
     create_report_intent_tool, parse_resilient_jsonl, resolve_model_override,
 };
 use crate::infrastructure::runtime::runtime;
@@ -183,7 +183,7 @@ struct ActiveDiagramEntry {
     session_id: u64,
     cancel_tx: watch::Sender<bool>,
     turn_cancel: TurnCancelSlot,
-    session: Arc<Mutex<Option<Arc<Session>>>>,
+    session: Arc<Mutex<Option<Arc<ManagedSession>>>>,
     cumulative_usage: Arc<Mutex<CopilotUsage>>,
     turn_lock: Arc<Mutex<()>>,
 }
@@ -426,7 +426,7 @@ impl DiagramBuilderService {
         tx: &mpsc::UnboundedSender<DiagramStreamEvent>,
     ) -> Result<
         (
-            Arc<Session>,
+            Arc<ManagedSession>,
             Arc<Mutex<CopilotUsage>>,
             Arc<Mutex<()>>,
             watch::Receiver<bool>,

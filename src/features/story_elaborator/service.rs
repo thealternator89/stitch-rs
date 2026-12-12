@@ -9,7 +9,7 @@ use tokio::sync::{Mutex, mpsc, watch};
 
 use crate::features::story_elaborator::prompts::build_story_elaborator_prompt;
 use crate::infrastructure::copilot::{
-    CopilotService, SessionOptions, StreamError, StreamEvent, TurnCancelSlot,
+    CopilotService, ManagedSession, SessionOptions, StreamError, StreamEvent, TurnCancelSlot,
     create_report_intent_tool, create_request_documentation_tool, resolve_model_override,
 };
 use crate::infrastructure::git::GitService;
@@ -210,7 +210,7 @@ struct ActiveElaborationEntry {
     session_id: u64,
     cancel_tx: watch::Sender<bool>,
     turn_cancel: TurnCancelSlot,
-    session: Arc<Mutex<Option<Arc<Session>>>>,
+    session: Arc<Mutex<Option<Arc<ManagedSession>>>>,
     worktree_info: Arc<Mutex<Option<(PathBuf, PathBuf)>>>,
     cumulative_usage: Arc<Mutex<CopilotUsage>>,
     turn_lock: Arc<Mutex<()>>,

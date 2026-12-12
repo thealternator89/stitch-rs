@@ -179,7 +179,7 @@ async fn run_test_case_generation_task(
     })
     .await;
 
-    let _ = session.disconnect().await;
+    session.close().await;
 
     match stream_res {
         Ok(usage) => TestCaseGenerationStreamEvent::Completed { count, usage },

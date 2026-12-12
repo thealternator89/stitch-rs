@@ -1518,7 +1518,7 @@ impl PrReviewerService {
                     )
                     .await;
 
-                    let _ = session.disconnect().await;
+                    session.close().await;
 
                     let comment_count = phase_comments.len();
                     if !phase_comments.is_empty() {
@@ -1784,7 +1784,7 @@ impl PrReviewerService {
             })
             .await;
 
-        let _ = session.disconnect().await;
+        session.close().await;
 
         match stream_res {
             Ok(mut usage) => {

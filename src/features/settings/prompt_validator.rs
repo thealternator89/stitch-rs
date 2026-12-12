@@ -126,7 +126,7 @@ async fn run_prompt_complexity_check(
     let (_cancel_tx, cancel_rx) = watch::channel(false);
     let collect_res =
         CopilotService::send_and_collect_text(&session, &meta_prompt, cancel_rx).await;
-    let _ = session.disconnect().await;
+    session.close().await;
 
     match collect_res {
         Ok((text, _usage)) => Ok(parse_validation_response(&text)),
