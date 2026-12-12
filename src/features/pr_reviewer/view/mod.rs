@@ -340,7 +340,7 @@ impl PrReviewerView {
             }
         });
 
-        let mut view = Self {
+        Self {
             app_state,
             git_service,
             pr_service,
@@ -415,13 +415,7 @@ impl PrReviewerView {
                 state_sub,
                 activation_sub,
             ],
-        };
-
-        if view.app_state.read(cx).active_view == Some(ActiveView::PrReviewer) {
-            view.sync_stitch_review_polling(true, window, cx);
         }
-
-        view
     }
 
     fn sync_stitch_review_polling(
