@@ -50,6 +50,44 @@ pub fn load_config_from_dir(root_dir: &Path) -> PrReviewerDiskConfig {
     }
 }
 
+fn is_phase_markdown_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let Some(file_name) = path.file_name().map(|n| n.to_string_lossy()) else {
+        return false;
+    };
+    if file_name.starts_with('_') || file_name.starts_with('.') {
+        return false;
+    }
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+}
+
+/// Loads Critic instructions from `phases/_critic.md` (ignoring any YAML frontmatter),
+/// falling back to `criticInstruction` in `config.json` when the file is missing.
+pub fn load_critic_instruction_from_dir(root_dir: &Path) -> String {
+    let critic_path = root_dir.join("phases").join("_critic.md");
+    if critic_path.is_file() {
+        match std::fs::read_to_string(&critic_path) {
+            Ok(raw) => {
+                let (_ignored_fm, body) = parse_frontmatter(&raw);
+                return body;
+            }
+            Err(err) => {
+                eprintln!(
+                    "Warning: failed to read {}: {err}; falling back to config.json",
+                    critic_path.display()
+                );
+            }
+        }
+    }
+    load_config_from_dir(root_dir)
+        .critic_instruction
+        .unwrap_or_default()
+}
+
 fn unquote_yaml_value(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.len() >= 2
@@ -232,7 +270,7 @@ fn apply_template_file(
     Ok(template_content.replace("<%content%>", parsed_body))
 }
 
-/// Loads and deterministically sorts PR Review phases from `root_dir` (`phases/*.md`, `templates/*`, `config.json`).
+/// Loads and deterministically sorts PR Review phases from `root_dir` (`phases/*.md`, excluding files starting with `_` or `.`, `templates/*`, `config.json`).
 pub fn load_phases_from_dir(root_dir: &Path) -> Vec<ReviewPhase> {
     let Ok((phases_dir, templates_dir)) = ensure_pr_reviewer_dirs(root_dir) else {
         return Vec::new();
@@ -252,19 +290,10 @@ pub fn load_phases_from_dir(root_dir: &Path) -> Vec<ReviewPhase> {
         .flatten()
         .filter_map(|entry| {
             let path = entry.path();
-            if !path.is_file() {
+            if !is_phase_markdown_file(&path) {
                 return None;
             }
-            let name = entry.file_name().to_string_lossy().to_string();
-            if path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-            {
-                Some(name)
-            } else {
-                None
-            }
+            Some(entry.file_name().to_string_lossy().to_string())
         })
         .collect();
     md_files.sort();
@@ -519,6 +548,11 @@ Check auth boundaries cleanly.
         )
         .unwrap();
         std::fs::write(phases_dir.join("u-default.md"), "Ungrouped default body").unwrap();
+        std::fs::write(phases_dir.join("ignored.txt"), "Not markdown").unwrap();
+        std::fs::write(phases_dir.join("_critic.md"), "Critic prompt").unwrap();
+        std::fs::write(phases_dir.join("_helper.md"), "Helper prompt").unwrap();
+        std::fs::write(phases_dir.join(".hidden.md"), "Hidden prompt").unwrap();
+        std::fs::write(phases_dir.join(".DS_Store"), "Junk").unwrap();
 
         let loaded = load_phases_from_dir(&root);
         let ids: Vec<&str> = loaded.iter().map(|p| p.id.as_str()).collect();
@@ -534,5 +568,54 @@ Check auth boundaries cleanly.
         );
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn load_critic_instruction_prefers_file_ignores_frontmatter_and_falls_back_to_config() {
+        let dir = temp_test_dir("critic");
+        ensure_pr_reviewer_dirs(&dir).unwrap();
+
+        // Neither _critic.md nor config.json criticInstruction -> empty string
+        assert_eq!(load_critic_instruction_from_dir(&dir), "");
+
+        // Missing _critic.md -> falls back to config.json
+        std::fs::write(
+            dir.join("config.json"),
+            r#"{"criticInstruction": "From config.json"}"#,
+        )
+        .unwrap();
+        assert_eq!(load_critic_instruction_from_dir(&dir), "From config.json");
+
+        // Present plain Markdown _critic.md without frontmatter -> overrides config.json
+        std::fs::write(
+            dir.join("phases/_critic.md"),
+            "  Plain critic instructions.  \n",
+        )
+        .unwrap();
+        assert_eq!(
+            load_critic_instruction_from_dir(&dir),
+            "Plain critic instructions."
+        );
+
+        // Present _critic.md overrides config.json and ignores frontmatter (e.g. template)
+        std::fs::write(
+            dir.join("phases/_critic.md"),
+            "\u{feff}---\r\ntemplate: nonexistent.md\r\ntitle: Ignored\r\n---\r\nLine 1\r\n\r\n---\r\n\r\nLine 2\r\n",
+        )
+        .unwrap();
+        assert_eq!(
+            load_critic_instruction_from_dir(&dir),
+            "Line 1\n\n---\n\nLine 2"
+        );
+
+        // Empty or frontmatter-only _critic.md still overrides config.json (does not fall back)
+        std::fs::write(
+            dir.join("phases/_critic.md"),
+            "---\ntemplate: missing.md\n---\n   \n",
+        )
+        .unwrap();
+        assert_eq!(load_critic_instruction_from_dir(&dir), "");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -24,8 +24,9 @@ Critic.
 
 - **`groups`**: (Optional) An array of strings defining the sorting priority of
   phase groups.
-- **`criticInstruction`**: (Optional) A string containing custom instructions
-  that are included in the AI Critic's prompt during the Critic Phase, allowing
+- **`criticInstruction`**: (Optional) A fallback string containing custom
+  instructions that are included in the AI Critic's prompt during the Critic
+  Phase when `~/.stitch/pr-reviewer/phases/_critic.md` is not present, allowing
   the user to guide the critic's evaluations.\
   Some example scenarios:
   - If your review agents are told to start every comment with "**Rule: {rule

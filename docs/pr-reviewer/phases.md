@@ -2,7 +2,8 @@
 
 Review phases are individual, isolated review steps that check the PR against
 specific guidelines. They are represented by Markdown files (`.md`) inside the
-`~/.stitch/pr-reviewer/phases/` directory.
+`~/.stitch/pr-reviewer/phases/` directory (files starting with `_` or `.`, such as
+`_critic.md`, are ignored during phase discovery).
 
 ---
 
@@ -109,6 +110,7 @@ performs multi-phase reviews, you should keep guidelines highly focused:
 
 When enabled, the **Critic Phase** acts as a lead reviewer and consolidation step after all automated review phases complete.
 
+- **Custom Critic Instructions (`phases/_critic.md`)**: You can provide custom instructions for the AI Critic in `~/.stitch/pr-reviewer/phases/_critic.md`. It is read as plain Markdown (any YAML frontmatter is ignored, and templates cannot be applied). If `phases/_critic.md` is not present, Stitch falls back to `criticInstruction` in `config.json`.
 - **Deduplication & Scope Validation**: Evaluates all proposed comments to verify that they are within PR scope, sound, and not duplicates.
 - **Inspect Existing PR Comments (`get_existing_comments`)**: For Azure DevOps and GitHub PRs, the Critic has access to the `get_existing_comments` tool to query existing discussions:
   - File-based comments can be queried by file with either line ranges or keywords.

@@ -38,6 +38,7 @@ structure in your home directory:
 └── pr-reviewer/
     ├── config.json
     ├── phases/
+    │   ├── _critic.md
     │   ├── 010-definition-of-done.md
     │   ├── 020-security.md
     │   └── 030-dotnet-style.md
@@ -46,9 +47,13 @@ structure in your home directory:
 ```
 
 - **`config.json`**: Global configuration file (e.g., defines the display order
-  of phase groups and custom AI Critic instructions). See [Configuration](configuration.md) for details.
-- **`phases/`**: Directory containing markdown files for each review phase.
-  Every `.md` file in this directory represents a distinct phase. See
+  of phase groups and optional fallback AI Critic instructions via
+  `criticInstruction` when `phases/_critic.md` is missing). See
+  [Configuration](configuration.md) for details.
+- **`phases/`**: Directory containing markdown files for each review phase
+  (files starting with `_` or `.` are excluded from phase discovery).
+  `phases/_critic.md` provides plain Markdown instructions for the AI Critic
+  (any YAML frontmatter is ignored, and templates cannot be applied). See
   [Phases](phases.md) for details.
 - **`templates/`**: Directory containing layout/template files used to wrap the
   guidelines of multiple phases. See [Templates](templates.md) for details.

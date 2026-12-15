@@ -49,7 +49,7 @@ static STEPS: &[ToolGuideStep] = &[
                 "~/.stitch/pr-reviewer",
                 GuideBadgeTone::Primary,
                 "Markdown Phases & Templates",
-                "Place .md phase files in phases/ (YAML frontmatter for title, group, include/exclude globs, model, attach, and template) and optional config.json for group ordering or criticInstruction. Use Open Phases Folder and Reload Phases in the header.",
+                "Place .md phase files in phases/ (excluding files starting with _ or .; YAML frontmatter for title, group, include/exclude globs, model, attach, and template), optional plain Markdown Critic instructions in phases/_critic.md (frontmatter ignored), and optional config.json for group ordering or fallback criticInstruction. Use Open Phases Folder and Reload Phases in the header.",
             ),
             GuideCalloutItem::with_badge(
                 LucideIcon::List,

@@ -8,7 +8,7 @@ use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinSet;
 
 use crate::features::pr_reviewer::phase_loader::{
-    load_config_from_dir, load_phases_from_disk, pr_reviewer_root_dir,
+    load_critic_instruction_from_dir, load_phases_from_disk, pr_reviewer_root_dir,
 };
 use crate::features::pr_reviewer::prompts::{build_critic_prompt, build_phase_review_prompt};
 use crate::infrastructure::copilot::{
@@ -1741,8 +1741,7 @@ impl PrReviewerService {
             String::new()
         };
 
-        let disk_config = load_config_from_dir(&pr_reviewer_root_dir());
-        let critic_instruction = disk_config.critic_instruction.unwrap_or_default();
+        let critic_instruction = load_critic_instruction_from_dir(&pr_reviewer_root_dir());
 
         let prompt = build_critic_prompt(
             &req.comments,
