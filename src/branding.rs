@@ -111,6 +111,103 @@ pub fn set_app_dock_icon() {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+const WINDOWS_APP_ICON_RESOURCE_ID: u16 = 1;
+
+/// Applies the DPI-appropriate application icon (`ICON_BIG` and `ICON_SMALL`) to a window.
+pub fn apply_window_icon(window: &gpui_kit::Window) {
+    #[cfg(target_os = "windows")]
+    apply_windows_window_icon(window);
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+}
+
+#[cfg(target_os = "windows")]
+fn apply_windows_window_icon(window: &gpui_kit::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Foundation::{HMODULE, HWND};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTSIZE, LR_SHARED,
+        LoadImageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SendMessageW, WM_SETICON,
+    };
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = win32.hwnd.get() as HWND;
+    if hwnd.is_null() {
+        return;
+    }
+
+    let hmodule: HMODULE = unsafe { GetModuleHandleW(std::ptr::null()) };
+    if hmodule.is_null() {
+        return;
+    }
+
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    let (big_w, big_h, small_w, small_h) = if dpi > 0 {
+        unsafe {
+            (
+                GetSystemMetricsForDpi(SM_CXICON, dpi),
+                GetSystemMetricsForDpi(SM_CYICON, dpi),
+                GetSystemMetricsForDpi(SM_CXSMICON, dpi),
+                GetSystemMetricsForDpi(SM_CYSMICON, dpi),
+            )
+        }
+    } else {
+        unsafe {
+            (
+                GetSystemMetrics(SM_CXICON),
+                GetSystemMetrics(SM_CYICON),
+                GetSystemMetrics(SM_CXSMICON),
+                GetSystemMetrics(SM_CYSMICON),
+            )
+        }
+    };
+
+    let icon_res_id = WINDOWS_APP_ICON_RESOURCE_ID as usize as *const u16;
+    let load_icon = |w: i32, h: i32| -> HICON {
+        let mut icon = if w > 0 && h > 0 {
+            unsafe { LoadImageW(hmodule, icon_res_id, IMAGE_ICON, w, h, LR_SHARED) }
+        } else {
+            std::ptr::null_mut()
+        };
+        if icon.is_null() {
+            icon = unsafe {
+                LoadImageW(
+                    hmodule,
+                    icon_res_id,
+                    IMAGE_ICON,
+                    0,
+                    0,
+                    LR_DEFAULTSIZE | LR_SHARED,
+                )
+            };
+        }
+        icon as HICON
+    };
+
+    // LR_SHARED handles are owned by Windows for the module lifetime; never call DestroyIcon.
+    let big_icon = load_icon(big_w, big_h);
+    if !big_icon.is_null() {
+        unsafe {
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, big_icon as isize);
+        }
+    }
+
+    let small_icon = load_icon(small_w, small_h);
+    if !small_icon.is_null() {
+        unsafe {
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small_icon as isize);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,5 +254,41 @@ mod tests {
         assert_eq!(light_img.bytes(), LOGO_FULL_BYTES);
         assert_eq!(dark_img.bytes(), LOGO_FULL_DARK_BYTES);
         assert_ne!(light_img.bytes(), dark_img.bytes());
+    }
+
+    #[test]
+    fn windows_rc_and_ico_define_expected_resource_and_sizes() {
+        let rc = include_str!("../assets/stitch.rc");
+        let expected_line = format!("{WINDOWS_APP_ICON_RESOURCE_ID} ICON \"icon.ico\"");
+        assert!(
+            rc.lines().any(|line| line.trim() == expected_line),
+            "expected '{expected_line}' in assets/stitch.rc"
+        );
+
+        let ico = include_bytes!("../assets/icon.ico");
+        assert!(ico.len() >= 6);
+        let reserved = u16::from_le_bytes([ico[0], ico[1]]);
+        let icon_type = u16::from_le_bytes([ico[2], ico[3]]);
+        let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+        assert_eq!(reserved, 0);
+        assert_eq!(icon_type, 1);
+        assert!(count >= 2);
+        assert!(ico.len() >= 6 + count * 16);
+
+        let mut sizes = Vec::with_capacity(count);
+        for i in 0..count {
+            let entry = &ico[6 + i * 16..6 + (i + 1) * 16];
+            let w = if entry[0] == 0 { 256 } else { u16::from(entry[0]) };
+            let h = if entry[1] == 0 { 256 } else { u16::from(entry[1]) };
+            sizes.push((w, h));
+        }
+        assert!(
+            sizes.contains(&(16, 16)),
+            "icon.ico missing 16x16 entry: {sizes:?}"
+        );
+        assert!(
+            sizes.contains(&(32, 32)),
+            "icon.ico missing 32x32 entry: {sizes:?}"
+        );
     }
 }

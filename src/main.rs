@@ -43,6 +43,7 @@ fn main() {
 
         gpui_kit::open_window(options, cx, |window, cx| {
             window.set_window_title("Stitch");
+            branding::apply_window_icon(window);
             let app_state = AppState::new(window, cx);
             cx.new(|cx| WorkspaceShell::new(app_state, window, cx))
         })
